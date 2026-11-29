@@ -22,6 +22,9 @@ class SurrogateModel(ABC):
     def predict_std(self, x: np.ndarray) -> np.ndarray:
         raise NotImplementedError
 
+    def predict_mean_std(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        return self.predict_mean(x), self.predict_std(x)
+
 
 def estimate_uncertainty(
     *,

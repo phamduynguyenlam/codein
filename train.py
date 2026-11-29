@@ -53,6 +53,8 @@ class TrainConfig:
     init_size: int = 100
     eval_batch_size: int = 5
     batch_size: int = 64
+    aux_batch_size: int = 16
+    archive_bucket_size: int = 64
     replay_size: int = 50000
     gamma: float = 0.95
     lr: float = 1e-4
@@ -317,6 +319,8 @@ def parse_args(configure_parser=None):
     parser.add_argument("--max_fe", type=int, default=TrainConfig.max_fe)
     parser.add_argument("--batch", type=int, default=TrainConfig.eval_batch_size, help="Evaluations per candidate pool.")
     parser.add_argument("--epoch", type=int, default=None)
+    parser.add_argument("--aux_batch_size", type=int, default=TrainConfig.aux_batch_size, help="Microbatch size for parent and offspring critic losses.")
+    parser.add_argument("--archive_bucket_size", type=int, default=TrainConfig.archive_bucket_size, help="Archive length bucket width within a sampled CodeIn DDQN minibatch.")
     parser.add_argument("--reward", type=normalize_reward, choices=REWARD_CHOICES, default=DEFAULT_REWARD)
     parser.add_argument("--num_workers", type=int, default=None)
     parser.add_argument("--device", type=str, default=None)
@@ -410,7 +414,8 @@ def generate_offspring_pool(cfg_dict, archive_x, archive_y, nsga2_problem, seed,
         np.asarray(result.x, dtype=np.float32),
         np.asarray(result.mean, dtype=np.float32),
         np.asarray(result.std if result.std is not None else surrogate.predict_std(result.x), dtype=np.float32),
-        {},
+        {"constraint_mean": np.asarray(result.constraints, dtype=np.float32)}
+        if result.constraints is not None else {},
     )
 
 
@@ -500,14 +505,17 @@ def backward_codein_init(agent, decisions, cfg):
     policy_loss, value_loss = 0.0, 0.0
     # Accumulate gradients in small groups instead of retaining every archive attention graph.
     for group in groups.values():
-        for start in range(0, len(group), 4):
-            chunk = group[start:start + 4]
+        group = sorted(group, key=lambda sample: len(sample[0]["x_true"]))
+        for start in range(0, len(group), cfg.aux_batch_size):
+            chunk = group[start:start + cfg.aux_batch_size]
             init, value = compute_codein_init_losses(agent, chunk, cfg.device)
             weight = len(chunk) / len(decisions)
             (weight * (init + cfg.value_coef * value)).backward()
-            policy_loss += weight * init.detach().item()
-            value_loss += weight * value.detach().item()
-    return policy_loss, value_loss
+            policy_loss = policy_loss + weight * init.detach()
+            value_loss = value_loss + weight * value.detach()
+    if not decisions:
+        return 0.0, 0.0
+    return tuple(torch.stack((policy_loss, value_loss)).cpu().tolist())
 
 
 def finish_offspring_critic_samples(samples, rewards, gamma):
@@ -553,13 +561,14 @@ def backward_offspring_value(agent, samples, cfg):
         groups.setdefault(sample[0]["y_true"].shape[1], []).append(sample)
     total_loss = 0.0
     for group in groups.values():
-        for start in range(0, len(group), 4):
-            chunk = group[start:start + 4]
+        group = sorted(group, key=lambda sample: len(sample[0]["x_true"]))
+        for start in range(0, len(group), cfg.aux_batch_size):
+            chunk = group[start:start + cfg.aux_batch_size]
             loss = compute_offspring_value_loss(agent, chunk, cfg.device)
             weight = len(chunk) / len(samples)
             (cfg.offspring_value_coef * weight * loss).backward()
-            total_loss += weight * loss.detach().item()
-    return total_loss
+            total_loss = total_loss + weight * loss.detach()
+    return float(total_loss.cpu()) if samples else 0.0
 
 
 def _compute_ddqn_loss_same_objectives(agent, target_agent, batch, cfg):
@@ -751,12 +760,12 @@ def _compute_ddqn_loss_same_objectives(agent, target_agent, batch, cfg):
     td_error = q_sa - target
     loss = nn.SmoothL1Loss()(q_sa, target.detach())
     metrics = {
-        "q_mean": q_sa.detach().mean().item(),
-        "q_std": q_sa.detach().std(unbiased=False).item() if q_sa.numel() > 1 else 0.0,
-        "target_mean": target.detach().mean().item(),
-        "td_error_mean": td_error.detach().mean().item(),
-        "td_error_std": td_error.detach().std(unbiased=False).item() if td_error.numel() > 1 else 0.0,
-        "reward_mean": rewards.mean().item(),
+        "q_mean": q_sa.detach().mean(),
+        "q_std": q_sa.detach().std(unbiased=False) if q_sa.numel() > 1 else 0.0,
+        "target_mean": target.detach().mean(),
+        "td_error_mean": td_error.detach().mean(),
+        "td_error_std": td_error.detach().std(unbiased=False) if td_error.numel() > 1 else 0.0,
+        "reward_mean": rewards.mean(),
         "batch_to_device_sec": float(batch_to_device_sec),
         "batch_cpu_mb": float(batch_cpu_nbytes) / (1024.0 * 1024.0),
         "batch_gpu_mb": float(batch_gpu_nbytes) / (1024.0 * 1024.0),
@@ -797,7 +806,10 @@ def compute_ddqn_loss(agent, target_agent, batch, cfg):
     objective_counts = [int(np.asarray(arr).shape[1]) for arr in y_true]
     groups = {}
     for idx, n_obj in enumerate(objective_counts):
-        groups.setdefault(n_obj, []).append(idx)
+        archive_rows = max(len(x_true[idx]), len(next_x_true[idx]))
+        # Preserve legacy DiscAF normalization, which also sees padding extrema.
+        bucket = (archive_rows - 1) // cfg.archive_bucket_size if codein_states else 0
+        groups.setdefault((n_obj, bucket), []).append(idx)
 
     total_count = 0
     total_q_mean = 0.0
@@ -816,6 +828,7 @@ def compute_ddqn_loss(agent, target_agent, batch, cfg):
     weighted_loss = None
     group_sizes = []
     group_objectives = []
+    objective_metrics = {}
 
     batch_items = [
         x_true,
@@ -842,7 +855,7 @@ def compute_ddqn_loss(agent, target_agent, batch, cfg):
         *codein_states,
     ]
 
-    for n_obj, indices in groups.items():
+    for (n_obj, _), indices in groups.items():
         subbatch = []
         for item in batch_items:
             subbatch.append([item[i] for i in indices])
@@ -857,12 +870,11 @@ def compute_ddqn_loss(agent, target_agent, batch, cfg):
         total_count += int(group_count)
         group_sizes.append(int(group_count))
         group_objectives.append(int(n_obj))
-        total_q_mean += float(group_metrics["q_mean"]) * float(group_count)
-        total_q_std += float(group_metrics["q_std"]) * float(group_count)
-        total_target_mean += float(group_metrics["target_mean"]) * float(group_count)
-        total_td_error_mean += float(group_metrics["td_error_mean"]) * float(group_count)
-        total_td_error_std += float(group_metrics["td_error_std"]) * float(group_count)
-        total_r_mean += float(group_metrics["reward_mean"]) * float(group_count)
+        objective_metrics.setdefault(n_obj, []).append((group_count, group_metrics))
+        total_q_mean += group_metrics["q_mean"] * float(group_count)
+        total_target_mean += group_metrics["target_mean"] * float(group_count)
+        total_td_error_mean += group_metrics["td_error_mean"] * float(group_count)
+        total_r_mean += group_metrics["reward_mean"] * float(group_count)
         total_batch_to_device_sec += float(group_metrics["batch_to_device_sec"])
         total_batch_cpu_mb += float(group_metrics["batch_cpu_mb"])
         total_batch_gpu_mb += float(group_metrics["batch_gpu_mb"])
@@ -877,13 +889,30 @@ def compute_ddqn_loss(agent, target_agent, batch, cfg):
     if weighted_loss is None or total_count <= 0:
         raise ValueError("Failed to build objective-shape groups for DDQN loss.")
 
+    # Combine bucket variances within each objective group before averaging groups.
+    # Averaging bucket standard deviations would underreport variation across buckets.
+    total_q_std, total_td_error_std = 0.0, 0.0
+    for entries in objective_metrics.values():
+        count = sum(size for size, _ in entries)
+        for mean_key, std_key in (("q_mean", "q_std"), ("td_error_mean", "td_error_std")):
+            mean = sum(size * stats[mean_key] for size, stats in entries) / count
+            variance = sum(size * (stats[std_key] ** 2 + (stats[mean_key] - mean) ** 2)
+                           for size, stats in entries) / count
+            std_sum = variance.clamp_min(0.0).sqrt() * count
+            if std_key == "q_std":
+                total_q_std = total_q_std + std_sum
+            else:
+                total_td_error_std = total_td_error_std + std_sum
+    statistics = torch.stack([torch.as_tensor(value, device=cfg.device) / total_count for value in (
+        total_q_mean, total_q_std, total_target_mean, total_td_error_mean, total_td_error_std, total_r_mean,
+    )]).detach().cpu().tolist()
     metrics = {
-        "q_mean": total_q_mean / total_count,
-        "q_std": total_q_std / total_count,
-        "target_mean": total_target_mean / total_count,
-        "td_error_mean": total_td_error_mean / total_count,
-        "td_error_std": total_td_error_std / total_count,
-        "reward_mean": total_r_mean / total_count,
+        "q_mean": statistics[0],
+        "q_std": statistics[1],
+        "target_mean": statistics[2],
+        "td_error_mean": statistics[3],
+        "td_error_std": statistics[4],
+        "reward_mean": statistics[5],
         "batch_to_device_sec": total_batch_to_device_sec,
         "batch_cpu_mb": total_batch_cpu_mb,
         "batch_gpu_mb": total_batch_gpu_mb,
@@ -895,7 +924,8 @@ def compute_ddqn_loss(agent, target_agent, batch, cfg):
         "group_sizes": group_sizes,
         "group_objectives": group_objectives,
         "shape_group_detail": {
-            int(n_obj): int(sz) for n_obj, sz in zip(group_objectives, group_sizes)
+            int(n_obj): sum(sz for obj, sz in zip(group_objectives, group_sizes) if obj == n_obj)
+            for n_obj in set(group_objectives)
         },
     }
     return weighted_loss, metrics
@@ -1008,14 +1038,18 @@ class DiscSAEAEnv:
         self.offspring_x = np.asarray(offspring_x, dtype=np.float32)
         self.offspring_y = np.asarray(offspring_y, dtype=np.float32)
         self.offspring_sigma = np.asarray(offspring_sigma, dtype=np.float32)
+        constraint_mean = offspring_info.pop("constraint_mean", None)
         self.offspring_info = dict(offspring_info)
         if self.init_policy is not None:
             if constraint_surrogate is None:
                 self.g_sur_mean = np.empty((len(self.offspring_x), 0), dtype=np.float32)
                 self.g_sur_std = self.g_sur_mean.copy()
             else:
-                self.g_sur_mean = constraint_surrogate.predict_mean(self.offspring_x)
-                self.g_sur_std = constraint_surrogate.predict_std(self.offspring_x)
+                if constraint_mean is not None:
+                    self.g_sur_mean = constraint_mean
+                    self.g_sur_std = constraint_surrogate.predict_std(self.offspring_x)
+                else:
+                    self.g_sur_mean, self.g_sur_std = constraint_surrogate.predict_mean_std(self.offspring_x)
             self.cycle_selected_indices = []
             self.cycle_length = min(self.eval_batch_size, self.max_steps - self.t, len(self.offspring_x))
         self._pool_eval_count = 0
@@ -1471,8 +1505,14 @@ def train_codein(
     init_fe=None,
     max_fe=None,
     offspring_value_coef=TrainConfig.offspring_value_coef,
+    aux_batch_size=TrainConfig.aux_batch_size,
+    archive_bucket_size=TrainConfig.archive_bucket_size,
 ):
     cfg = TrainConfig()
+    cfg.aux_batch_size = int(aux_batch_size)
+    cfg.archive_bucket_size = int(archive_bucket_size)
+    if cfg.aux_batch_size < 1 or cfg.archive_bucket_size < 1:
+        raise ValueError("aux_batch_size and archive_bucket_size must be positive.")
     if init_fe is not None:
         cfg.init_size = int(init_fe)
     if max_fe is not None:
@@ -1620,6 +1660,8 @@ def train_codein(
         "optimizer=Adam",
         f"lr={cfg.lr:g}",
         f"batch_size={cfg.batch_size}",
+        f"aux_batch_size={cfg.aux_batch_size}",
+        f"archive_bucket_size={cfg.archive_bucket_size}",
         f"replay_size={cfg.replay_size}",
         f"gamma={cfg.gamma:.4f}",
         "target_update=soft",
@@ -1938,4 +1980,6 @@ if __name__ == "__main__":
         value_coef=args.value_coef,
         q_coef=args.q_coef,
         offspring_value_coef=args.offspring_value_coef,
+        aux_batch_size=args.aux_batch_size,
+        archive_bucket_size=args.archive_bucket_size,
     )

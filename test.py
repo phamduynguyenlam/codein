@@ -586,7 +586,8 @@ def generate_offspring_pool(
         np.asarray(result.mean, dtype=np.float32),
         np.asarray(result.std if result.std is not None else surrogate.predict_std(result.x), dtype=np.float32),
         [np.arange(int(result.x.shape[0]), dtype=np.int64)],
-        {},
+        {"constraint_mean": np.asarray(result.constraints, dtype=np.float32)}
+        if result.constraints is not None else {},
     )
 
 
@@ -868,8 +869,12 @@ def run_policy_rollout_batched(
         )
         if codein:
             if constraint_gp is not None:
-                g_sur_mean = constraint_gp.predict_mean(offspring_x)
-                g_sur_std = constraint_gp.predict_std(offspring_x)
+                constraint_mean = offspring_info.pop("constraint_mean", None)
+                if constraint_mean is not None:
+                    g_sur_mean = constraint_mean
+                    g_sur_std = constraint_gp.predict_std(offspring_x)
+                else:
+                    g_sur_mean, g_sur_std = constraint_gp.predict_mean_std(offspring_x)
             else:
                 g_sur_mean = np.empty((len(offspring_x), 0), dtype=np.float32)
                 g_sur_std = g_sur_mean.copy()

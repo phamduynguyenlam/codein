@@ -195,9 +195,9 @@ class CodeIn(BaseAgent):
             g_true=g_true, constraint_scale=constraint_scale, archive_mask=archive_mask,
             constraint_mask=constraint_mask,
         )
-        _, features, dim_mask, _, candidate_mask = self._prepare_inputs(
+        features, dim_mask, candidate_mask = self._prepare_candidate_inputs(
             x_true, y_true, x_sur, y_sur, sigma_sur, lower_bound, upper_bound,
-            archive_mask=archive_mask, candidate_mask=candidate_mask, mask_objective_extrema=True,
+            archive_mask=archive_mask, candidate_mask=candidate_mask,
         )
         objectives = self._objective_embeddings(
             self.W_surr(features), self.encoder_surr, self.offspring_attention, dim_mask, candidate_mask

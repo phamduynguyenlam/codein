@@ -29,6 +29,8 @@ def train_disc_af_ddqn_ray(
     use_ray=False,
     init_fe=None,
     max_fe=None,
+    aux_batch_size=base_trainer.TrainConfig.aux_batch_size,
+    archive_bucket_size=base_trainer.TrainConfig.archive_bucket_size,
 ):
     return base_trainer.train_codein(
         problem_name=problem_name,
@@ -44,6 +46,8 @@ def train_disc_af_ddqn_ray(
         eval_batch_size=eval_batch_size,
         init_fe=init_fe,
         max_fe=max_fe,
+        aux_batch_size=aux_batch_size,
+        archive_bucket_size=archive_bucket_size,
         updates_per_epoch=updates_per_epoch,
         hidden_dim=hidden_dim,
         device=device,
@@ -72,6 +76,8 @@ if __name__ == "__main__":
         eval_batch_size=int(args.batch),
         init_fe=args.init_fe,
         max_fe=args.max_fe,
+        aux_batch_size=args.aux_batch_size,
+        archive_bucket_size=args.archive_bucket_size,
         updates_per_epoch=args.updates_per_epoch,
         hidden_dim=args.hidden_dim,
         device=args.device,

@@ -182,6 +182,7 @@ class BaseAgent(nn.Module):
         candidate_mask=None,
         *,
         mask_objective_extrema=False,
+        prepare_archive=True,
     ):
         x_true = self._ensure_batch(x_true).float()
         y_true = self._ensure_batch(y_true).float()
@@ -254,9 +255,11 @@ class BaseAgent(nn.Module):
             candidate_mask = torch.ones(batch_size, n_candidates, device=device, dtype=torch.bool)
 
         if mask_objective_extrema:
-            x_true = x_true.masked_fill(~archive_mask.unsqueeze(-1), 0.0)
+            if prepare_archive:
+                x_true = x_true.masked_fill(~archive_mask.unsqueeze(-1), 0.0)
             x_sur = x_sur.masked_fill(~candidate_mask.unsqueeze(-1), 0.0)
-        x_true = self._normalize_by_range(x_true, lower, upper)
+        if prepare_archive:
+            x_true = self._normalize_by_range(x_true, lower, upper)
         x_sur = self._normalize_by_range(x_sur, lower, upper)
         y_true, y_sur = self._normalize_by_extrema(
             y_true, y_sur, masks=(archive_mask, candidate_mask) if mask_objective_extrema else None
@@ -265,11 +268,13 @@ class BaseAgent(nn.Module):
             sigma_sur, masks=(candidate_mask,) if mask_objective_extrema else None
         )
 
-        x_true_expand = x_true.transpose(1, 2).unsqueeze(1).unsqueeze(-1)
-        x_true_expand = x_true_expand.expand(-1, y_true.size(-1), -1, -1, -1)
-        y_true_expand = y_true.transpose(1, 2).unsqueeze(2).unsqueeze(-1)
-        y_true_expand = y_true_expand.expand(-1, -1, x_true.size(-1), -1, -1)
-        m_true = torch.cat((x_true_expand, y_true_expand), dim=-1)
+        m_true = None
+        if prepare_archive:
+            x_true_expand = x_true.transpose(1, 2).unsqueeze(1).unsqueeze(-1)
+            x_true_expand = x_true_expand.expand(-1, y_true.size(-1), -1, -1, -1)
+            y_true_expand = y_true.transpose(1, 2).unsqueeze(2).unsqueeze(-1)
+            y_true_expand = y_true_expand.expand(-1, -1, x_true.size(-1), -1, -1)
+            m_true = torch.cat((x_true_expand, y_true_expand), dim=-1)
 
         x_sur_expand = x_sur.transpose(1, 2).unsqueeze(1).unsqueeze(-1)
         x_sur_expand = x_sur_expand.expand(-1, y_sur.size(-1), -1, -1, -1)
@@ -280,6 +285,16 @@ class BaseAgent(nn.Module):
         m_surr = torch.cat((x_sur_expand, y_sur_expand, sigma_expand), dim=-1)
 
         return m_true, m_surr, dim_mask, archive_mask, candidate_mask
+
+    def _prepare_candidate_inputs(self, x_true, y_true, x_sur, y_sur, sigma_sur,
+                                  lower_bound, upper_bound, archive_mask=None, candidate_mask=None):
+        # Objective extrema still include the archive, exactly as in _prepare_inputs.
+        _, features, dim_mask, _, candidate_mask = self._prepare_inputs(
+            x_true, y_true, x_sur, y_sur, sigma_sur, lower_bound, upper_bound,
+            archive_mask=archive_mask, candidate_mask=candidate_mask,
+            mask_objective_extrema=True, prepare_archive=False,
+        )
+        return features, dim_mask, candidate_mask
 
     def encode(
         self,

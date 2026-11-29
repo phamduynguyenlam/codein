@@ -224,6 +224,10 @@ class GPSurrogateModel(SurrogateModel):
     def predict_mean(self, x: np.ndarray, device: str | None = None) -> np.ndarray:
         return self.evaluate(x, std=False)["F"]
 
+    def predict_mean_std(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        prediction = self.evaluate(x, std=True)
+        return prediction["F"], prediction["S"] + 1e-6
+
     def predict_std(self, x: np.ndarray) -> np.ndarray:
         x_arr = np.asarray(x, dtype=np.float64)
         standard_deviations = [
