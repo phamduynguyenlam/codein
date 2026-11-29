@@ -219,7 +219,7 @@ class CodeIn(BaseAgent):
         return {"q_values": q, "candidate_mask": candidate_mask}
 
     @staticmethod
-    def choose_candidate(output, *, sample, temperature=1.0):
+    def choose_candidate(output, *, sample, temperature=0.01):
         q, mask = output["q_values"], output["candidate_mask"]
         if not mask.any(dim=1).all():
             raise ValueError("Each active infill state needs at least one valid candidate.")

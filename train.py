@@ -84,7 +84,7 @@ class TrainConfig:
     surrogate_device: str = "cpu"
     agent_name: str = "codein"
     num_seeds: int = 40
-    temperature: float = 1.0
+    temperature: float = 0.01
     value_coef: float = 0.5
     offspring_value_coef: float = 0.5
     q_coef: float = 1.0

@@ -433,7 +433,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch", type=int, default=5, help="Evaluations per candidate pool.")
     parser.add_argument("--offspring_size", type=int, default=40)
     parser.add_argument("--parents", dest="num_seeds", type=int, default=40)
-    parser.add_argument("--temperature", type=float, default=1.0)
+    parser.add_argument("--temperature", type=float, default=0.01)
     parser.add_argument("--reward", type=normalize_reward, choices=REWARD_CHOICES, default=DEFAULT_REWARD)
     parser.add_argument("--logit_scale", type=float, default=5.0)
     parser.add_argument("--agent_pth", type=str, default=None)
