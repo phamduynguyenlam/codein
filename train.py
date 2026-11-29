@@ -1663,6 +1663,7 @@ def train_codein(
         f"aux_batch_size={cfg.aux_batch_size}",
         f"archive_bucket_size={cfg.archive_bucket_size}",
         f"replay_size={cfg.replay_size}",
+        "replay_reset=each_epoch",
         f"gamma={cfg.gamma:.4f}",
         "target_update=soft",
         f"target_soft_tau={cfg.target_soft_tau:.4f}",
@@ -1687,14 +1688,12 @@ def train_codein(
         training_config_message += f" | offspring_value_coef = {cfg.offspring_value_coef:g}"
     log(training_config_message)
     log("config | " + " | ".join(config_parts))
-    replay = ReplayBuffer(cfg.replay_size)
     try:
         for it in range(cfg.train_iters):
             epoch = int(it) + 1
             epoch_solver = cfg.solver
             epsilon = epsilon_by_iter(it, cfg)
-            if not codein:
-                replay = ReplayBuffer(cfg.replay_size)
+            replay = ReplayBuffer(cfg.replay_size)
             epoch_cfg_dict = cfg_dict.copy()
             epoch_cfg_dict["solver"] = str(epoch_solver)
 
