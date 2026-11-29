@@ -20,7 +20,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 
-from agents.codein import DiscAF, CodeIn, tensor_policy_state
+from agents.codein import CodeIn, tensor_policy_state
 from problem.constraints import evaluate_objectives_and_constraints, initial_constraint_scale
 from infill import (
     EPDIExploitation,
@@ -55,7 +55,6 @@ from reward import (
     normalize_reward,
 )
 from surrogate.surrogate import (
-    estimate_uncertainty,
     fit_gp_surrogates,
     surrogate_model_name,
 )
@@ -194,7 +193,6 @@ def resolve_compare_algo_names(args: argparse.Namespace) -> list[str]:
         return []
     allowed = {
         "codein",
-        "disc_af",
         "all",
     }
     tokens = [part.strip().lower().replace("-", "_") for part in raw_text.split(",")]
@@ -206,10 +204,10 @@ def resolve_compare_algo_names(args: argparse.Namespace) -> list[str]:
         if token not in allowed:
             raise ValueError(
                 f"Unsupported compare_algo entry: {token}. "
-                "Expected entries from {'codein','disc_af','all'}."
+                "Expected entries from {'codein','all'}."
             )
         if token == "all":
-            for name in ["codein", "disc_af"]:
+            for name in ["codein"]:
                 if name != resolve_primary_policy_name(args) and name not in resolved:
                     resolved.append(name)
             continue
@@ -232,31 +230,21 @@ def resolve_infill_name(args: argparse.Namespace) -> str | None:
 
 def resolve_primary_policy_name(args: argparse.Namespace) -> str:
     infill_name = resolve_infill_name(args)
-    agent_name = str(getattr(args, "agent_name", "codein")).strip().lower().replace("-", "_")
-    if infill_name is None:
-        if agent_name == "disc_af":
-            return agent_name
+    if infill_name in {None, "codein"}:
+        resolve_agent_cls(getattr(args, "agent_name", "codein"))
         return "codein"
-    if infill_name == "codein":
-        return "codein"
-    if infill_name in {"disc_af", "af"}:
-        return "disc_af"
     return str(infill_name)
-
 
 def primary_policy_display_name(name: str) -> str:
     key = _normalize_display_key(name)
     if key == "codein":
         return "CodeIn"
-    if key == "disc_af":
-        return "DISC w/o candidate pool interaction"
     return compare_infill_display_name(key)
 
 
 def is_agent_policy(name: str) -> bool:
     return str(name).strip().lower().replace("-", "_") in {
         "codein",
-        "disc_af",
     }
 
 
@@ -280,7 +268,6 @@ def compare_infill_display_name(name: str) -> str:
 def compare_algo_display_name(name: str) -> str:
     display_map = {
         "codein": "CodeIn",
-        "disc_af": "DISC w/o candidate pool interaction",
         "nsga2": "NSGA-II",
     }
     key = _normalize_display_key(name)
@@ -435,7 +422,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--parents", dest="num_seeds", type=int, default=40)
     parser.add_argument("--temperature", type=float, default=0.01)
     parser.add_argument("--reward", type=normalize_reward, choices=REWARD_CHOICES, default=DEFAULT_REWARD)
-    parser.add_argument("--logit_scale", type=float, default=5.0)
     parser.add_argument("--agent_pth", type=str, default=None)
     parser.add_argument("--random_model", action="store_true")
     parser.add_argument(
@@ -521,8 +507,6 @@ def resolve_agent_cls(agent_name: str):
     name = str(agent_name).strip().lower()
     if name == "codein":
         return CodeIn
-    if name == "disc_af":
-        return DiscAF
     raise ValueError(f"Unsupported agent_name: {agent_name}")
 
 
@@ -595,78 +579,6 @@ def resolve_rollout_solver(args, policy_key, infill_criterion):
     return normalize_solver_name(getattr(args, "solver", DEFAULT_POOL_SOLVER))
 
 
-def refresh_offspring_predictions(
-    *,
-    args: argparse.Namespace,
-    archive_x: np.ndarray,
-    archive_y: np.ndarray,
-    offspring_x: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
-    offspring_x_arr = np.asarray(offspring_x, dtype=np.float32)
-    if int(offspring_x_arr.shape[0]) <= 0:
-        n_obj = int(np.asarray(archive_y, dtype=np.float32).shape[1])
-        empty = np.empty((0, n_obj), dtype=np.float32)
-        return empty, empty.copy()
-    surrogate = build_surrogate(
-        args,
-        np.asarray(archive_x, dtype=np.float32),
-        np.asarray(archive_y, dtype=np.float32),
-    )
-    refreshed_mean = predict_surrogate_mean(surrogate, offspring_x_arr)
-    refreshed_std = predict_surrogate_std(surrogate, offspring_x_arr)
-    return (
-        np.asarray(refreshed_mean, dtype=np.float32),
-        np.asarray(refreshed_std, dtype=np.float32),
-    )
-
-
-def predict_surrogate_mean(surrogate: Any, x: np.ndarray) -> np.ndarray:
-    return np.asarray(surrogate.predict_mean(np.asarray(x, dtype=np.float32)), dtype=np.float32)
-
-
-def predict_surrogate_std(
-    surrogate: Any,
-    x: np.ndarray,
-) -> np.ndarray:
-    x_arr = np.asarray(x, dtype=np.float32)
-    if hasattr(surrogate, "predict_std"):
-        try:
-            return np.asarray(surrogate.predict_std(x_arr), dtype=np.float32)
-        except NotImplementedError:
-            pass
-    return np.zeros((int(x_arr.shape[0]), 1), dtype=np.float32)
-
-
-def build_offspring_sigma(
-    *,
-    archive_x: np.ndarray,
-    archive_y: np.ndarray,
-    offspring_x: np.ndarray,
-    surrogate: Any,
-) -> np.ndarray:
-    archive_y = np.asarray(archive_y, dtype=np.float32)
-
-    sigma = predict_surrogate_std(surrogate, offspring_x)
-    if sigma.ndim == 1:
-        sigma = sigma.reshape(-1, 1)
-
-    if sigma.shape[1] == archive_y.shape[1]:
-        return sigma.astype(np.float32)
-
-    archive_pred = predict_surrogate_mean(surrogate, archive_x)
-    local_sigma = estimate_uncertainty(
-        archive_x=archive_x,
-        archive_y=archive_y,
-        archive_pred=archive_pred,
-        offspring_x=offspring_x,
-    )
-    if local_sigma.ndim == 1:
-        local_sigma = local_sigma.reshape(-1, 1)
-    if local_sigma.shape[1] != archive_y.shape[1]:
-        local_sigma = np.repeat(local_sigma.mean(axis=1, keepdims=True), archive_y.shape[1], axis=1)
-    return local_sigma.astype(np.float32)
-
-
 def build_agent(
     args: argparse.Namespace,
     *,
@@ -697,8 +609,6 @@ def build_agent(
         "ff_dim": int(args.ff_dim),
         "dropout": float(args.dropout),
     }
-    if agent_cls is not CodeIn:
-        agent_kwargs["logit_scale"] = float(args.logit_scale)
     model_to_device_started_at = time.perf_counter()
     disc = agent_cls(**agent_kwargs).to(map_location)
     model_to_device_sec = time.perf_counter() - model_to_device_started_at
@@ -706,10 +616,7 @@ def build_agent(
 
     if state_dict is not None:
         load_state_dict_started_at = time.perf_counter()
-        if isinstance(disc, CodeIn):
-            disc.load_checkpoint_state_dict(state_dict)
-        else:
-            disc.load_state_dict(state_dict, strict=True)
+        disc.load_checkpoint_state_dict(state_dict)
         load_state_dict_sec = time.perf_counter() - load_state_dict_started_at
 
     return disc, {
@@ -895,47 +802,10 @@ def run_policy_rollout_batched(
                     selected_idx = int(disc.choose_candidate(
                         out, sample=args.policy_mode == "softmax_sample", temperature=float(args.temperature)
                     ).item())
-            elif policy_key == "disc_af":
-                if disc is None:
-                    raise ValueError("DISC rollout requires a built disc model.")
-                progress = fe_progress(
-                    init_fe=int(args.init_fe),
-                    step=int(step),
-                    max_fe=int(args.max_fe),
-                )
-                with torch.no_grad():
-                    out = disc(
-                        x_true=torch.from_numpy(archive_x).to(device=args.device, dtype=torch.float32),
-                        y_true=torch.from_numpy(archive_y).to(device=args.device, dtype=torch.float32),
-                        x_sur=torch.from_numpy(offspring_x).to(device=args.device, dtype=torch.float32),
-                        y_sur=torch.from_numpy(offspring_pred).to(device=args.device, dtype=torch.float32),
-                        sigma_sur=torch.from_numpy(offspring_sigma).to(device=args.device, dtype=torch.float32),
-                        progress=progress,
-                        lower_bound=np.full(int(args.dim), float(problem.lower), dtype=np.float32),
-                        upper_bound=np.full(int(args.dim), float(problem.upper), dtype=np.float32),
-                        decode_type=str(args.policy_mode),
-                        epsilon=0.05,
-                    )
-                selected_idx = int(out["ranking"].reshape(out["ranking"].shape[0], -1)[0, 0].item())
             elif infill_criterion is not None:
-                selected_idx, _ = _call_infill_select_index(
-                    infill_criterion,
-                    **_make_infill_selection_kwargs(
-                        criterion=infill_criterion,
-                        archive_y=archive_y,
-                        candidate_mean=offspring_pred,
-                        candidate_std=offspring_sigma,
-                        seed=int(args.seed) + step,
-                        offspring_info=offspring_info,
-                        progress_ratio=fe_progress(
-                            init_fe=int(args.init_fe),
-                            step=int(step),
-                            max_fe=int(args.max_fe),
-                        ),
-                    ),
-                )
+                selected_idx, _ = _call_infill_select_index(infill_criterion, **_make_infill_selection_kwargs(criterion=infill_criterion, archive_y=archive_y, candidate_mean=offspring_pred, candidate_std=offspring_sigma, seed=int(args.seed) + step, offspring_info=offspring_info, progress_ratio=fe_progress(init_fe=int(args.init_fe), step=int(step), max_fe=int(args.max_fe))))
             else:
-                raise ValueError(f"Unsupported batched policy_name: {policy_name}")
+                raise ValueError(f'Unsupported batched policy_name: {policy_name}')
 
             selected_x = offspring_x[selected_idx : selected_idx + 1]
             selected_pred = offspring_pred[selected_idx]
@@ -990,16 +860,6 @@ def run_policy_rollout_batched(
                 offspring_groups,
                 selected_idx=int(selected_idx),
             )
-            if (
-                policy_key == "disc_af"
-                and int(offspring_x.shape[0]) > 0
-            ):
-                offspring_pred, offspring_sigma = refresh_offspring_predictions(
-                    args=args,
-                    archive_x=archive_x,
-                    archive_y=archive_y,
-                    offspring_x=offspring_x,
-                )
 
     final_front = front
     summary = {
@@ -1119,47 +979,10 @@ def run_policy_rollout(
             constraint_surrogate=constraint_gp,
             solver_name=pool_solver,
         )
-        if policy_key == "disc_af":
-            if disc is None:
-                raise ValueError("DISC rollout requires a built disc model.")
-            progress = fe_progress(
-                init_fe=int(args.init_fe),
-                step=int(step),
-                max_fe=int(args.max_fe),
-            )
-            with torch.no_grad():
-                out = disc(
-                    x_true=torch.from_numpy(archive_x).to(device=args.device, dtype=torch.float32),
-                    y_true=torch.from_numpy(archive_y).to(device=args.device, dtype=torch.float32),
-                    x_sur=torch.from_numpy(offspring_x).to(device=args.device, dtype=torch.float32),
-                    y_sur=torch.from_numpy(offspring_pred).to(device=args.device, dtype=torch.float32),
-                    sigma_sur=torch.from_numpy(offspring_sigma).to(device=args.device, dtype=torch.float32),
-                    progress=progress,
-                    lower_bound=np.full(int(args.dim), float(problem.lower), dtype=np.float32),
-                    upper_bound=np.full(int(args.dim), float(problem.upper), dtype=np.float32),
-                    decode_type=str(args.policy_mode),
-                    epsilon=0.05,
-                )
-            selected_idx = int(out["ranking"].reshape(out["ranking"].shape[0], -1)[0, 0].item())
-        elif infill_criterion is not None:
-            selected_idx, _ = _call_infill_select_index(
-                infill_criterion,
-                **_make_infill_selection_kwargs(
-                    criterion=infill_criterion,
-                    archive_y=archive_y,
-                    candidate_mean=offspring_pred,
-                    candidate_std=offspring_sigma,
-                    seed=int(args.seed) + step,
-                    offspring_info=offspring_info,
-                    progress_ratio=fe_progress(
-                        init_fe=int(args.init_fe),
-                        step=int(step),
-                        max_fe=int(args.max_fe),
-                    ),
-                ),
-            )
+        if infill_criterion is not None:
+            selected_idx, _ = _call_infill_select_index(infill_criterion, **_make_infill_selection_kwargs(criterion=infill_criterion, archive_y=archive_y, candidate_mean=offspring_pred, candidate_std=offspring_sigma, seed=int(args.seed) + step, offspring_info=offspring_info, progress_ratio=fe_progress(init_fe=int(args.init_fe), step=int(step), max_fe=int(args.max_fe))))
         else:
-            raise ValueError(f"Unsupported policy_name: {policy_name}")
+            raise ValueError(f'Unsupported policy_name: {policy_name}')
 
         selected_x = offspring_x[selected_idx : selected_idx + 1]
         selected_pred = offspring_pred[selected_idx]
@@ -1364,7 +1187,6 @@ def save_plot_outputs(
         # away from the requested 4:3 figure ratio.
     fig.savefig(plot_file, dpi=180)
     return pdf_file.resolve()
-
 
 
 def aggregate_metric_histories(runs: list[dict]) -> dict:

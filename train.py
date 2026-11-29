@@ -16,7 +16,7 @@ import torch.nn as nn
 import torch.optim as optim
 import numpy as np
 
-from agents.codein import ARCHIVE_INPUTS, DiscAF, CodeIn, tensor_policy_state
+from agents.codein import ARCHIVE_INPUTS, CodeIn, tensor_policy_state
 from solver.solver import DEFAULT_POOL_SOLVER, POOL_SOLVERS, normalize_solver_name, solve
 from problem.constraints import evaluate_objectives_and_constraints, initial_constraint_scale
 from problem.problem import DAS_PROBLEMS, DEFAULT_TRAIN_DIM, MW_PROBLEMS, get_reference_point, make_problem, reference_front
@@ -68,7 +68,6 @@ class TrainConfig:
     n_heads: int = 8
     ff_dim: int = 256
     dropout: float = 0.0
-    logit_scale: float = 1.0
     surrogate_model: str = "gp"
     solver: str = DEFAULT_POOL_SOLVER
     saea_steps: int = 15
@@ -281,8 +280,6 @@ def resolve_agent_cls(agent_name):
     name = str(agent_name).strip().lower()
     if name == "codein":
         return CodeIn
-    if name == "disc_af":
-        return DiscAF
     raise ValueError(f"Unsupported agent_name: {agent_name}")
 
 
@@ -294,11 +291,6 @@ def build_agent_init_kwargs(cfg_like, *, epsilon=None):
         "ff_dim": int(get_value("ff_dim")),
         "dropout": float(get_value("dropout")),
     }
-    if get_value("agent_name", "codein") == "codein":
-        return kwargs
-    kwargs["logit_scale"] = float(get_value("logit_scale"))
-    if epsilon is not None:
-        kwargs["epsilon"] = float(epsilon)
     return kwargs
 
 
@@ -807,7 +799,6 @@ def compute_ddqn_loss(agent, target_agent, batch, cfg):
     groups = {}
     for idx, n_obj in enumerate(objective_counts):
         archive_rows = max(len(x_true[idx]), len(next_x_true[idx]))
-        # Preserve legacy DiscAF normalization, which also sees padding extrema.
         bucket = (archive_rows - 1) // cfg.archive_bucket_size if codein_states else 0
         groups.setdefault((n_obj, bucket), []).append(idx)
 
