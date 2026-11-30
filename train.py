@@ -75,7 +75,7 @@ class TrainConfig:
     reward: str = DEFAULT_REWARD
     reward_beta: float = EXPLORATION_BETA
     reward_norm: bool = False
-    policy_mode: str = "epsilon_greedy"
+    policy_mode: str = "softmax_sample"
     heldout_problem: str = "MW"
     weight_dir: str = "weight"
     device: str = "cuda" if torch.cuda.is_available() else "cpu"
@@ -317,6 +317,7 @@ def parse_args(configure_parser=None):
     parser.add_argument("--num_workers", type=int, default=None)
     parser.add_argument("--device", type=str, default=None)
     parser.add_argument("--parents", dest="num_seeds", type=int, default=TrainConfig.num_seeds)
+    parser.add_argument("--policy_mode", choices=("softmax_sample", "q_greedy"), default=TrainConfig.policy_mode, help="Select one offspring per evaluation, rescoring the remaining pool each time.")
     parser.add_argument("--temperature", type=float, default=TrainConfig.temperature)
     parser.add_argument("--value_coef", type=float, default=TrainConfig.value_coef)
     parser.add_argument("--q_coef", type=float, default=TrainConfig.q_coef)
@@ -1282,7 +1283,8 @@ def _rollout_episode_impl(state_dict_cpu, cfg_dict, problem_name, dim, seed, eps
             if codein:
                 out = agent(**tensor_policy_state(state, device, include_offspring=True))
                 action = int(agent.choose_candidate(
-                    out, sample=True, temperature=float(cfg_dict.get("temperature", TrainConfig.temperature))
+                    out, sample=cfg_dict.get("policy_mode", TrainConfig.policy_mode) == "softmax_sample",
+                    temperature=float(cfg_dict.get("temperature", TrainConfig.temperature))
                 ).item())
             else:
                 out = agent(
@@ -1507,6 +1509,7 @@ def train_codein(
     offspring_value_coef=TrainConfig.offspring_value_coef,
     aux_batch_size=TrainConfig.aux_batch_size,
     archive_bucket_size=TrainConfig.archive_bucket_size,
+    policy_mode=TrainConfig.policy_mode,
 ):
     cfg = TrainConfig()
     cfg.aux_batch_size = int(aux_batch_size)
@@ -1556,7 +1559,9 @@ def train_codein(
     cfg.offspring_value_coef = float(offspring_value_coef)
     codein = cfg.agent_name == "codein"
     if codein:
-        cfg.policy_mode = "softmax_sample"
+        cfg.policy_mode = str(policy_mode).strip().lower()
+        if cfg.policy_mode not in {"softmax_sample", "q_greedy"}:
+            raise ValueError("policy_mode must be softmax_sample or q_greedy.")
         cfg.reward_norm = False
         if cfg.num_seeds < 1 or not math.isfinite(cfg.temperature) or cfg.temperature <= 0:
             raise ValueError("num_seeds must be positive and temperature must be finite and positive.")
@@ -1699,7 +1704,7 @@ def train_codein(
             exploration = f"temperature = {cfg.temperature:g}" if codein else f"epsilon = {epsilon:.3f}"
             log(
                 f"epoch {epoch}/{logged_epoch_target} | start | "
-                f"solver = {epoch_solver} | {exploration}"
+                f"solver = {epoch_solver} | policy = {cfg.policy_mode} | {exploration}"
             )
             state_cpu = clone_state_dict_cpu(agent)
             pre_update_state_dict = copy.deepcopy(agent.state_dict())
@@ -1985,6 +1990,7 @@ if __name__ == "__main__":
         use_ray=bool(args.ray),
         num_seeds=args.num_seeds,
         temperature=args.temperature,
+        policy_mode=args.policy_mode,
         value_coef=args.value_coef,
         q_coef=args.q_coef,
         offspring_value_coef=args.offspring_value_coef,

@@ -426,8 +426,8 @@ def parse_args() -> argparse.Namespace:
         "--policy_mode",
         type=str,
         default="softmax_sample",
-        choices=["epsilon_greedy", "q_greedy", "softmax_sample"],
-        help="Decode agent Q-values with epsilon-greedy, greedy, or softmax sampling.",
+        choices=["q_greedy", "softmax_sample"],
+        help="Select one offspring by argmax or softmax, rescoring after each evaluation.",
     )
     parser.add_argument("--hidden_dim", type=int, default=128)
     parser.add_argument("--n_heads", type=int, default=8)
@@ -886,6 +886,7 @@ def run_policy_rollout_batched(
         "reward": reward,
         "agent_name": args.agent_name,
         "policy_name": policy_key,
+        "policy_mode": args.policy_mode,
         "agent_pth": args.agent_pth,
         "random_model": bool(args.random_model),
         "reference_point": ref_point.astype(float).tolist(),
@@ -1317,7 +1318,7 @@ def main(agent_name: str = "codein") -> None:
             ref_point = get_reference_point(initial_archive[1])
             log(f"test | problem = {args.problem} | dim = {args.dim} | seed = {seed} | solver = {args.solver}")
             log(f"reference_point = {ref_point.tolist()}")
-            log(f"reward = {reward} | reward_beta = {EXPLORATION_BETA:g}")
+            log(f"reward = {reward} | reward_beta = {EXPLORATION_BETA:g} | policy = {args.policy_mode} | temperature = {args.temperature:g}")
             seed_result = {
                 "seed": seed, "reference_point": ref_point.tolist(), "test_log_path": str(log_path.resolve()),
                 "infill_results": {}, "baseline_results": {},
