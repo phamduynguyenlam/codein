@@ -7,7 +7,7 @@ from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 
 DEFAULT_REWARD = "igd_explore"
 REWARD_CHOICES = (DEFAULT_REWARD,)
-EXPLORATION_BETA = 1.0
+EXPLORATION_BETA = 0.1
 
 
 def normalize_reward(reward: str) -> str:
