@@ -49,6 +49,7 @@ from reward import (
     pareto_front,
     DEFAULT_REWARD,
     EXPLORATION_BETA,
+    IGD_REWARD_WEIGHT,
     REWARD_CHOICES,
     compute_env_reward,
     feasible_mask,
@@ -879,6 +880,7 @@ def run_policy_rollout_batched(
         "surrogate_model": surrogate_model_name(args),
         "candidate_solver": pool_solver,
         "reward_beta": EXPLORATION_BETA,
+        "reward_igd_weight": IGD_REWARD_WEIGHT,
         "reward_objective_offset": objective_offset.tolist(),
         "reward_objective_scale": objective_scale.tolist(),
         "reward_igd": float(np.mean([row.reward_igd for row in history])) if history else 0.0,
@@ -1052,6 +1054,7 @@ def run_policy_rollout(
         "surrogate_model": surrogate_model_name(args),
         "candidate_solver": pool_solver,
         "reward_beta": EXPLORATION_BETA,
+        "reward_igd_weight": IGD_REWARD_WEIGHT,
         "reward_objective_offset": objective_offset.tolist(),
         "reward_objective_scale": objective_scale.tolist(),
         "reward_igd": float(np.mean([row.reward_igd for row in history])) if history else 0.0,
@@ -1318,7 +1321,7 @@ def main(agent_name: str = "codein") -> None:
             ref_point = get_reference_point(initial_archive[1])
             log(f"test | problem = {args.problem} | dim = {args.dim} | seed = {seed} | solver = {args.solver}")
             log(f"reference_point = {ref_point.tolist()}")
-            log(f"reward = {reward} | reward_beta = {EXPLORATION_BETA:g} | policy = {args.policy_mode} | temperature = {args.temperature:g}")
+            log(f"reward = {reward} | reward_beta = {EXPLORATION_BETA:g} | reward_igd_weight = {IGD_REWARD_WEIGHT:g} | policy = {args.policy_mode} | temperature = {args.temperature:g}")
             seed_result = {
                 "seed": seed, "reference_point": ref_point.tolist(), "test_log_path": str(log_path.resolve()),
                 "infill_results": {}, "baseline_results": {},
@@ -1360,7 +1363,7 @@ def main(agent_name: str = "codein") -> None:
     primary_metrics = aggregate["primary", primary]
     summary = {
         "problem": args.problem, "dim": args.dim, "seeds": seeds,
-        "agent_name": args.agent_name, "primary_policy": primary, "reward": reward, "reward_beta": EXPLORATION_BETA,
+        "agent_name": args.agent_name, "primary_policy": primary, "reward": reward, "reward_beta": EXPLORATION_BETA, "reward_igd_weight": IGD_REWARD_WEIGHT,
         "compare_infill_resolved": infill_names, "compare_algo_resolved": algo_names,
         "reference_front": true_pareto.tolist(),
         "primary": primary_metrics,

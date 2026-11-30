@@ -7,7 +7,8 @@ from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 
 DEFAULT_REWARD = "igd_explore"
 REWARD_CHOICES = (DEFAULT_REWARD,)
-EXPLORATION_BETA = 0.1
+EXPLORATION_BETA = 1.0
+IGD_REWARD_WEIGHT = 10.0
 
 
 def normalize_reward(reward: str) -> str:
@@ -87,7 +88,8 @@ def compute_env_reward(
     selected_distances = np.linalg.norm(reference_normalized - y_normalized, axis=1)
     igd_all_before = float(distances.mean())
     igd_all_after = float(np.minimum(distances, selected_distances).mean())
-    reward_igd = (igd_all_before - igd_all_after) / max(igd_all_before, eps)
+    reward_igd_raw = (igd_all_before - igd_all_after) / max(igd_all_before, eps)
+    reward_igd = IGD_REWARD_WEIGHT * reward_igd_raw
     width = upper - lower
     # Fixed dimensions have zero distance in normalized decision space.
     delta = np.divide(x - archive_x, width, out=np.zeros_like(archive_x), where=width > 0)
@@ -95,7 +97,7 @@ def compute_env_reward(
     violation = float(np.maximum(g / np.maximum(constraint_scale, eps), 0.0).sum())
     reward_explore = novelty / (1.0 + violation)
     reward = float(reward_igd + EXPLORATION_BETA * reward_explore)
-    components = dict(reward_igd=float(reward_igd), reward_explore=float(reward_explore),
+    components = dict(reward_igd_raw=float(reward_igd_raw), reward_igd=float(reward_igd), reward_explore=float(reward_explore),
                       igd_all_before=igd_all_before, igd_all_after=igd_all_after,
                       novelty=novelty, constraint_violation=violation)
     return (reward, components) if return_components else reward

@@ -26,6 +26,7 @@ from reward import (
     hypervolume,
     DEFAULT_REWARD,
     EXPLORATION_BETA,
+    IGD_REWARD_WEIGHT,
     REWARD_CHOICES,
     compute_env_reward,
     feasible_mask,
@@ -74,6 +75,7 @@ class TrainConfig:
     offspring_size: int = 40
     reward: str = DEFAULT_REWARD
     reward_beta: float = EXPLORATION_BETA
+    reward_igd_weight: float = IGD_REWARD_WEIGHT
     reward_norm: bool = False
     policy_mode: str = "softmax_sample"
     heldout_problem: str = "MW"
@@ -1437,6 +1439,7 @@ def save_training_checkpoint(
                 "config": cfg.__dict__.copy(),
                 "offspring_value_coef": cfg.offspring_value_coef,
                 "reward_beta": EXPLORATION_BETA,
+                "reward_igd_weight": IGD_REWARD_WEIGHT,
             },
             best_path,
         )
@@ -1453,6 +1456,7 @@ def save_training_checkpoint(
             "config": cfg.__dict__.copy(),
             "offspring_value_coef": cfg.offspring_value_coef,
             "reward_beta": EXPLORATION_BETA,
+            "reward_igd_weight": IGD_REWARD_WEIGHT,
         },
         epoch_path,
     )
@@ -1642,6 +1646,7 @@ def train_codein(
         f"max_fe={cfg.max_fe}",
         f"reward={cfg.reward}",
         f"reward_beta={EXPLORATION_BETA:g}",
+        f"reward_igd_weight={IGD_REWARD_WEIGHT:g}",
         f"reward_norm={int(bool(cfg.reward_norm))}",
         f"agent={cfg.agent_name}",
         f"policy={cfg.policy_mode}",
@@ -1821,7 +1826,7 @@ def train_codein(
             mean_reward_igd = float(np.mean([v["reward_igd"] for v in per_env_summaries.values()]))
             mean_reward_explore = float(np.mean([v["reward_explore"] for v in per_env_summaries.values()]))
             log(f"epoch {epoch}/{logged_epoch_target} | reward_igd = {mean_reward_igd:.8f} | "
-                f"reward_explore = {mean_reward_explore:.8f} | reward_beta = {EXPLORATION_BETA:g}")
+                f"reward_explore = {mean_reward_explore:.8f} | reward_beta = {EXPLORATION_BETA:g} | reward_igd_weight = {IGD_REWARD_WEIGHT:g}")
             if bool(getattr(cfg, "cuda_cleanup_before_update", False)):
                 _cleanup_cuda_cache(cfg.device, rounds=3, sleep_sec=1.0)
             update_start_time = time.perf_counter()
