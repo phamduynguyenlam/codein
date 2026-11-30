@@ -14,8 +14,8 @@ import numpy as np
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group(required=True)
-    modes.add_argument("--train", action="store_true", help="Plot HV, IGD and feasible solutions from optimization JSON logs.")
-    modes.add_argument("--test", action="store_true", help="Plot undiscounted mean reward/FE by epoch from training text logs.")
+    modes.add_argument("--train", action="store_true", help="Plot undiscounted mean reward/FE by epoch from training text logs.")
+    modes.add_argument("--test", action="store_true", help="Plot HV, IGD and feasible solutions from optimization JSON logs.")
     parser.add_argument("--log", nargs="+", type=Path, required=True, help="One or more log files, e.g. one file per seed.")
     parser.add_argument("--output", type=Path, help="Output filename prefix; PDF and PNG are both saved.")
     parser.add_argument("--no_show", action="store_true", help="Save plots without opening a window.")
@@ -228,7 +228,7 @@ def main():
     args = parse_args()
     figures = []
     try:
-        figures = plot_metrics(args.log) if args.train else plot_rewards(args.log)
+        figures = plot_rewards(args.log) if args.train else plot_metrics(args.log)
         for tag, fig in figures:
             _save_figure(fig, args, tag)
         if not args.no_show:

@@ -5,7 +5,24 @@ from abc import ABC, abstractmethod
 import numpy as np
 from pymoo.util.ref_dirs import get_reference_directions
 
-from reward import pareto_front, pareto_improvement_scores, resolve_default_reward_lambda
+from reward import pareto_front
+
+
+def pareto_improvement_scores(previous_front, candidates, reward_lambda=5.0):
+    """Score candidates independently using Euclidean distances to a fixed front."""
+    front = np.asarray(previous_front, dtype=np.float64)
+    candidates = np.atleast_2d(np.asarray(candidates, dtype=np.float64))
+    if not len(front):
+        return np.ones(len(candidates), dtype=np.float32)
+    scores = np.full(len(candidates), -1.0, dtype=np.float32)
+    for i, candidate in enumerate(candidates):
+        if ((front <= candidate).all(axis=1) & (front < candidate).any(axis=1)).any():
+            continue
+        distances = np.linalg.norm(front - candidate, axis=1)
+        nearest = int(np.argmin(distances))
+        d_ref = max(float(np.linalg.norm(front[nearest])), 1e-12)
+        scores[i] = max(1e-6, 1.0 + float(reward_lambda) * distances[nearest] / d_ref)
+    return scores
 
 
 def _import_botorch_ehvi():
@@ -137,7 +154,7 @@ class SurrogateParetoImprovement(InfillCriterion):
 
     def __init__(self, *, reward_lambda: float | None = None):
         self.reward_lambda = float(
-            resolve_default_reward_lambda() if reward_lambda is None else reward_lambda
+            5.0 if reward_lambda is None else reward_lambda
         )
 
     def score_candidates(

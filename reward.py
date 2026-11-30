@@ -1,25 +1,20 @@
 from __future__ import annotations
 
 import numpy as np
+from scipy.spatial import cKDTree
 from pymoo.indicators.hv import HV
 from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 
-
-DEFAULT_REWARD = "pareto"
-DEFAULT_REWARD_LAMBDAS = {"pareto": 5.0, "hv": 1.0}
-REWARD_CHOICES = tuple(DEFAULT_REWARD_LAMBDAS)
+DEFAULT_REWARD = "igd_explore"
+REWARD_CHOICES = (DEFAULT_REWARD,)
+EXPLORATION_BETA = 1.0
 
 
 def normalize_reward(reward: str) -> str:
     name = str(reward).strip().lower()
-    name = {"1": "pareto", "2": "hv"}.get(name, name)
-    if name not in DEFAULT_REWARD_LAMBDAS:
-        raise ValueError(f"Unsupported reward: {reward}. Expected one of {REWARD_CHOICES}.")
+    if name != DEFAULT_REWARD:
+        raise ValueError(f"Only {DEFAULT_REWARD!r} is supported.")
     return name
-
-
-def resolve_default_reward_lambda(reward: str = DEFAULT_REWARD) -> float:
-    return DEFAULT_REWARD_LAMBDAS[normalize_reward(reward)]
 
 
 def pareto_front(values: np.ndarray) -> np.ndarray:
@@ -44,84 +39,63 @@ def feasible_mask(constraints: np.ndarray) -> np.ndarray:
     return (constraints <= 0).all(axis=1)
 
 
-def pareto_improvement_scores(previous_front, candidates, reward_lambda):
-    """Score candidates independently using Euclidean distances to a fixed front."""
-    front = np.asarray(previous_front, dtype=np.float64)
-    candidates = np.atleast_2d(np.asarray(candidates, dtype=np.float64))
-    if not len(front):
-        return np.ones(len(candidates), dtype=np.float32)
-    scores = np.full(len(candidates), -1.0, dtype=np.float32)
-    for i, candidate in enumerate(candidates):
-        if ((front <= candidate).all(axis=1) & (front < candidate).any(axis=1)).any():
-            continue
-        distances = np.linalg.norm(front - candidate, axis=1)
-        nearest = int(np.argmin(distances))
-        d_ref = max(float(np.linalg.norm(front[nearest])), 1e-12)
-        scores[i] = max(1e-6, 1.0 + float(reward_lambda) * distances[nearest] / d_ref)
-    return scores
-
-
-def _hv_improvement(
-    *,
-    previous_front: np.ndarray,
-    selected_objectives: np.ndarray,
-    ref_point: np.ndarray,
-    true_pareto_hv: float,
-    hv_epsilon: float = 1e-8,
-    reward_lambda: float = DEFAULT_REWARD_LAMBDAS["hv"],
-) -> float:
-    """Normalized HV improvement against the remaining gap to the true Pareto-front HV."""
-    previous_front = np.asarray(previous_front, dtype=np.float32)
-    selected_objectives = np.asarray(selected_objectives, dtype=np.float32)
-    combined_front = np.vstack([previous_front, selected_objectives])
-
-    prev_hv = hypervolume(previous_front, ref_point)
-    next_hv = hypervolume(combined_front, ref_point)
-    if next_hv <= prev_hv:
-        return 0.0
-    remaining_gap = max(float(true_pareto_hv) - float(next_hv), float(hv_epsilon))
-    return float(float(reward_lambda) * (float(next_hv) - float(prev_hv)) / remaining_gap)
-
-
 def compute_env_reward(
-    *,
-    previous_archive_y: np.ndarray,
-    previous_archive_g: np.ndarray,
-    selected_y: np.ndarray,
-    selected_g: np.ndarray,
-    constraint_scale: np.ndarray,
-    ref_point: np.ndarray,
-    reward: str = DEFAULT_REWARD,
-    reward_lambda: float | None = None,
-    true_pareto_hv: float | None = None,
-) -> float:
-    """Evaluate one selected point using observations from before its insertion."""
-    reward = normalize_reward(reward)
-    previous_feasible = feasible_mask(previous_archive_g)
-    selected_g = np.atleast_2d(selected_g)
-    (selected_is_feasible,) = feasible_mask(selected_g)
-    if not previous_feasible.any():
-        if selected_is_feasible:
-            return 1.0
-        if not len(previous_archive_g):
-            return 0.0
-        epsilon = 1e-8
-        scale = np.maximum(np.asarray(constraint_scale, dtype=np.float64), epsilon)
-        old_best = np.maximum(previous_archive_g / scale, 0.0).sum(axis=1).min()
-        new_violation = np.maximum(selected_g / scale, 0.0).sum()
-        new_best = min(old_best, new_violation)
-        return float((old_best - new_best) / max(old_best, epsilon))
+    *, previous_archive_x, previous_archive_y, selected_x, selected_y, selected_g,
+    constraint_scale, lower_bound, upper_bound, reference_y, objective_offset,
+    objective_scale, return_components=False,
+):
+    """Score one true evaluation against the archive before insertion.
 
-    if not selected_is_feasible:
-        return -1.0
-
-    front = pareto_front(previous_archive_y[previous_feasible])
-    weight = resolve_default_reward_lambda(reward) if reward_lambda is None else float(reward_lambda)
-    if reward == "pareto":
-        return float(pareto_improvement_scores(front, selected_y, weight)[0])
-    if true_pareto_hv is None:
-        raise ValueError("The hv reward requires true_pareto_hv.")
-    return _hv_improvement(
-        previous_front=front, selected_objectives=np.atleast_2d(selected_y),
-        ref_point=ref_point, true_pareto_hv=true_pareto_hv, reward_lambda=weight,
-    )
+    Reward IGD uses every objective observation, including infeasible and dominated
+    points. Reported feasible-only IGD/HV are computed separately by callers.
+    """
+    eps = 1e-8
+    archive_x = np.asarray(previous_archive_x, dtype=np.float64)
+    archive_y = np.asarray(previous_archive_y, dtype=np.float64)
+    x = np.asarray(selected_x, dtype=np.float64)
+    y = np.asarray(selected_y, dtype=np.float64)
+    if x.ndim == 1:
+        x = x[None, :]
+    if y.ndim == 1:
+        y = y[None, :]
+    if archive_x.ndim != 2 or archive_y.ndim != 2 or not len(archive_x) or len(archive_x) != len(archive_y):
+        raise ValueError("Reward requires a nonempty archive with matching X/Y rows.")
+    if x.shape != (1, archive_x.shape[1]) or y.shape != (1, archive_y.shape[1]):
+        raise ValueError("Reward requires exactly one evaluated point with archive-compatible dimensions.")
+    reference = np.asarray(reference_y, dtype=np.float64)
+    if reference.ndim != 2 or not len(reference) or reference.shape[1] != archive_y.shape[1]:
+        raise ValueError("Reward requires a nonempty reference front with matching objectives.")
+    offset = np.asarray(objective_offset, dtype=np.float64)
+    scale = np.asarray(objective_scale, dtype=np.float64)
+    if offset.shape != (archive_y.shape[1],) or scale.shape != offset.shape or np.any(scale <= 0):
+        raise ValueError("Objective offset/scale must be fixed vectors with positive scales.")
+    lower = np.broadcast_to(np.asarray(lower_bound, dtype=np.float64), (archive_x.shape[1],))
+    upper = np.broadcast_to(np.asarray(upper_bound, dtype=np.float64), lower.shape)
+    if np.any(upper < lower):
+        raise ValueError("Decision bounds must be ordered.")
+    g = np.asarray(selected_g, dtype=np.float64).reshape(-1)
+    constraint_scale = np.asarray(constraint_scale, dtype=np.float64).reshape(-1)
+    if g.shape != constraint_scale.shape or np.any(constraint_scale < 0):
+        raise ValueError("Constraints and nonnegative fixed scales must have matching lengths.")
+    if not all(np.isfinite(v).all() for v in (archive_x, archive_y, x, y, reference, offset, scale, lower, upper, g, constraint_scale)):
+        raise ValueError("Reward inputs must be finite.")
+    # Do not clip: improvements can extend beyond the initial LHS objective range.
+    archive_normalized = (archive_y - offset) / scale
+    reference_normalized = (reference - offset) / scale
+    y_normalized = (y - offset) / scale
+    distances = cKDTree(archive_normalized).query(reference_normalized)[0]
+    selected_distances = np.linalg.norm(reference_normalized - y_normalized, axis=1)
+    igd_all_before = float(distances.mean())
+    igd_all_after = float(np.minimum(distances, selected_distances).mean())
+    reward_igd = (igd_all_before - igd_all_after) / max(igd_all_before, eps)
+    width = upper - lower
+    # Fixed dimensions have zero distance in normalized decision space.
+    delta = np.divide(x - archive_x, width, out=np.zeros_like(archive_x), where=width > 0)
+    novelty = float(np.linalg.norm(delta, axis=1).min() / np.sqrt(archive_x.shape[1]))
+    violation = float(np.maximum(g / np.maximum(constraint_scale, eps), 0.0).sum())
+    reward_explore = novelty / (1.0 + violation)
+    reward = float(reward_igd + EXPLORATION_BETA * reward_explore)
+    components = dict(reward_igd=float(reward_igd), reward_explore=float(reward_explore),
+                      igd_all_before=igd_all_before, igd_all_after=igd_all_after,
+                      novelty=novelty, constraint_violation=violation)
+    return (reward, components) if return_components else reward

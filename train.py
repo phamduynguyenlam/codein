@@ -25,11 +25,11 @@ from lhs import latin_hypercube_sample as _scipy_latin_hypercube_sample
 from reward import (
     hypervolume,
     DEFAULT_REWARD,
+    EXPLORATION_BETA,
     REWARD_CHOICES,
     compute_env_reward,
     feasible_mask,
     normalize_reward,
-    resolve_default_reward_lambda,
 )
 from surrogate.surrogate import (
     fit_gp_surrogates,
@@ -73,8 +73,8 @@ class TrainConfig:
     saea_steps: int = 15
     offspring_size: int = 40
     reward: str = DEFAULT_REWARD
-    reward_lambda: float | None = None
-    reward_norm: bool = True
+    reward_beta: float = EXPLORATION_BETA
+    reward_norm: bool = False
     policy_mode: str = "epsilon_greedy"
     heldout_problem: str = "MW"
     weight_dir: str = "weight"
@@ -325,7 +325,7 @@ def parse_args(configure_parser=None):
         configure_parser(parser)
     args = parser.parse_args()
     args.gamma = TrainConfig.gamma
-    args.reward_norm = True
+    args.reward_norm = False
     args.surrogate_model = "gp"
     args.updates_per_epoch = None
     args.hidden_dim = None
@@ -965,7 +965,6 @@ class DiscSAEAEnv:
         self.ref_point = None
         self.nsga2_problem = None
         self.init_hv = None
-        self.true_pareto_hv = None
         self.surrogate = None
         self._surrogate_dirty = False
         self.init_policy = init_policy
@@ -1122,10 +1121,9 @@ class DiscSAEAEnv:
             self.init_decisions = []
         self.ref_point = get_reference_point(self.archive_y)
         self.init_hv = self.current_hv()
-        self.true_pareto_hv = (
-            hypervolume(reference_front(self.problem_name, self.dim), self.ref_point)
-            if normalize_reward(self.cfg.get("reward", DEFAULT_REWARD)) == "hv" else None
-        )
+        self.reward_reference_y = reference_front(self.problem_name, self.dim)
+        self.reward_objective_offset = self.archive_y.min(axis=0).astype(np.float64)
+        self.reward_objective_scale = np.maximum(np.ptp(self.archive_y.astype(np.float64), axis=0), 1e-8)
         self.nsga2_problem = make_nsga2_problem_adapter(self.problem, int(self.archive_y.shape[1]))
         self._refresh_offspring()
         return self._build_state()
@@ -1137,17 +1135,21 @@ class DiscSAEAEnv:
         chosen_pred = np.asarray(self.offspring_y[chosen_idx : chosen_idx + 1], dtype=np.float32)
         chosen_sigma = np.asarray(self.offspring_sigma[chosen_idx : chosen_idx + 1], dtype=np.float32)
         chosen_y, chosen_g = evaluate_objectives_and_constraints(self.problem, chosen_x)
-        reward = compute_env_reward(
+        reward, reward_parts = compute_env_reward(
+            previous_archive_x=self.archive_x,
             previous_archive_y=self.archive_y,
-            previous_archive_g=self.archive_g,
+            selected_x=chosen_x,
             selected_y=chosen_y,
             selected_g=chosen_g,
             constraint_scale=self.constraint_scale,
-            ref_point=self.ref_point,
-            reward=self.cfg.get("reward", DEFAULT_REWARD),
-            reward_lambda=self.cfg.get("reward_lambda"),
-            true_pareto_hv=self.true_pareto_hv,
+            lower_bound=self.lower_bound,
+            upper_bound=self.upper_bound,
+            reference_y=self.reward_reference_y,
+            objective_offset=self.reward_objective_offset,
+            objective_scale=self.reward_objective_scale,
+            return_components=True,
         )
+        self.last_reward_components = reward_parts
         self.archive_g = np.vstack((self.archive_g, chosen_g))
         if self.init_policy is None:
             history_steps = self.archive_y_history.shape[1]
@@ -1261,6 +1263,7 @@ def _rollout_episode_impl(state_dict_cpu, cfg_dict, problem_name, dim, seed, eps
     )
     state = env.reset()
     total_reward = 0.0
+    reward_components = []
     init_hv = float(env.init_hv)
     transitions = []
     offspring_samples = []
@@ -1302,6 +1305,7 @@ def _rollout_episode_impl(state_dict_cpu, cfg_dict, problem_name, dim, seed, eps
                 action = select_action_from_output(out)
         disc_steps += 1
         next_state, reward, done = env.step(action, state)
+        reward_components.append(env.last_reward_components.copy())
 
         transition = _transition_from_states(state, action, reward, next_state, done)
         transitions.append(transition)
@@ -1339,6 +1343,9 @@ def _rollout_episode_impl(state_dict_cpu, cfg_dict, problem_name, dim, seed, eps
         "offspring_rollout": offspring_rollout,
         "episode_reward": float(total_reward),
         "episode_steps": int(len(transitions)),
+        "reward_igd": float(np.mean([part["reward_igd"] for part in reward_components])),
+        "reward_explore": float(np.mean([part["reward_explore"] for part in reward_components])),
+        "reward_components": reward_components,
         "logging_reward": float(total_reward),
         "logging_steps": int(len(transitions)),
         "env_key": env_key(problem_name, dim),
@@ -1427,6 +1434,7 @@ def save_training_checkpoint(
                 "state_dict": state_dict_to_save,
                 "config": cfg.__dict__.copy(),
                 "offspring_value_coef": cfg.offspring_value_coef,
+                "reward_beta": EXPLORATION_BETA,
             },
             best_path,
         )
@@ -1442,6 +1450,7 @@ def save_training_checkpoint(
             "state_dict": agent.state_dict(),
             "config": cfg.__dict__.copy(),
             "offspring_value_coef": cfg.offspring_value_coef,
+            "reward_beta": EXPLORATION_BETA,
         },
         epoch_path,
     )
@@ -1516,7 +1525,6 @@ def train_codein(
     if gamma is not None:
         cfg.gamma = float(gamma)
     cfg.reward = normalize_reward(reward)
-    cfg.reward_lambda = float(resolve_default_reward_lambda(cfg.reward))
     cfg.reward_norm = bool(reward_norm)
     cfg.surrogate_model = str(surrogate_model).lower()
     cfg.solver = normalize_solver_name(solver)
@@ -1628,7 +1636,7 @@ def train_codein(
         f"init_fe={cfg.init_size}",
         f"max_fe={cfg.max_fe}",
         f"reward={cfg.reward}",
-        f"reward_lambda={cfg.reward_lambda:.4f}",
+        f"reward_beta={EXPLORATION_BETA:g}",
         f"reward_norm={int(bool(cfg.reward_norm))}",
         f"agent={cfg.agent_name}",
         f"policy={cfg.policy_mode}",
@@ -1769,6 +1777,8 @@ def train_codein(
                     {
                         "rewards": [],
                         "reward_per_fe": [],
+                        "reward_igd": [],
+                        "reward_explore": [],
                         "init_hv": [],
                         "final_hv": [],
                         "final_igd": [],
@@ -1776,6 +1786,8 @@ def train_codein(
                 )
                 ep_reward = float(result.get("logging_reward", result["episode_reward"]))
                 ep_steps = max(int(result.get("logging_steps", result.get("episode_steps", 0))), 1)
+                bucket["reward_igd"].append(result["reward_igd"])
+                bucket["reward_explore"].append(result["reward_explore"])
                 bucket["rewards"].append(ep_reward)
                 bucket["reward_per_fe"].append(ep_reward / float(ep_steps))
                 bucket["init_hv"].append(float(result["init_hv"]))
@@ -1787,6 +1799,8 @@ def train_codein(
                 if len(stats["rewards"]) == 0:
                     continue
                 per_env_summaries[key] = {
+                    "reward_igd": float(np.mean(stats["reward_igd"])),
+                    "reward_explore": float(np.mean(stats["reward_explore"])),
                     "mean_reward": float(np.mean(stats["rewards"])),
                     "mean_reward_per_fe": float(np.mean(stats["reward_per_fe"])),
                     "init_hv": float(np.mean(stats["init_hv"])),
@@ -1799,6 +1813,10 @@ def train_codein(
             mean_ep_reward = float(np.mean([
                 value["mean_reward_per_fe"] for value in per_env_summaries.values()
             ])) if per_env_summaries else 0.0
+            mean_reward_igd = float(np.mean([v["reward_igd"] for v in per_env_summaries.values()]))
+            mean_reward_explore = float(np.mean([v["reward_explore"] for v in per_env_summaries.values()]))
+            log(f"epoch {epoch}/{logged_epoch_target} | reward_igd = {mean_reward_igd:.8f} | "
+                f"reward_explore = {mean_reward_explore:.8f} | reward_beta = {EXPLORATION_BETA:g}")
             if bool(getattr(cfg, "cuda_cleanup_before_update", False)):
                 _cleanup_cuda_cache(cfg.device, rounds=3, sleep_sec=1.0)
             update_start_time = time.perf_counter()
