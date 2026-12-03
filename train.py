@@ -28,10 +28,8 @@ from lhs import latin_hypercube_sample as _scipy_latin_hypercube_sample
 from reward import (
     hypervolume,
     DEFAULT_REWARD,
-    EXPLORATION_BETA,
-    IGD_REWARD_WEIGHT,
     REWARD_CHOICES,
-    compute_env_reward,
+    RoundReward,
     feasible_mask,
     normalize_reward,
 )
@@ -77,8 +75,6 @@ class TrainConfig:
     saea_steps: int = 15
     offspring_size: int = 40
     reward: str = DEFAULT_REWARD
-    reward_beta: float = EXPLORATION_BETA
-    reward_igd_weight: float = IGD_REWARD_WEIGHT
     reward_norm: bool = False
     policy_mode: str = "softmax_sample"
     heldout_problem: str = "MW"
@@ -1162,9 +1158,8 @@ class DiscSAEAEnv:
             self.parent_diagnostics = []
         self.ref_point = get_reference_point(self.archive_y)
         self.init_hv = self.current_hv()
-        self.reward_reference_y = reference_front(self.problem_name, self.dim)
-        self.reward_objective_offset = self.archive_y.min(axis=0).astype(np.float64)
-        self.reward_objective_scale = np.maximum(np.ptp(self.archive_y.astype(np.float64), axis=0), 1e-8)
+        self.round_reward = RoundReward(self.archive_y, self.archive_g, self.ref_point,
+                                        capacity=int(self.cfg["init_size"]))
         self.nsga2_problem = make_nsga2_problem_adapter(self.problem, int(self.archive_y.shape[1]))
         self._refresh_offspring()
         return self._build_state()
@@ -1176,20 +1171,10 @@ class DiscSAEAEnv:
         chosen_pred = np.asarray(self.offspring_y[chosen_idx : chosen_idx + 1], dtype=np.float32)
         chosen_sigma = np.asarray(self.offspring_sigma[chosen_idx : chosen_idx + 1], dtype=np.float32)
         chosen_y, chosen_g = evaluate_objectives_and_constraints(self.problem, chosen_x)
-        reward, reward_parts = compute_env_reward(
-            previous_archive_x=self.archive_x,
-            previous_archive_y=self.archive_y,
-            selected_x=chosen_x,
-            selected_y=chosen_y,
-            selected_g=chosen_g,
-            constraint_scale=self.constraint_scale,
-            lower_bound=self.lower_bound,
-            upper_bound=self.upper_bound,
-            reference_y=self.reward_reference_y,
-            objective_offset=self.reward_objective_offset,
-            objective_scale=self.reward_objective_scale,
-            return_components=True,
-        )
+        end_round = (self.t + 1 >= self.max_steps
+                     or self._pool_eval_count + 1 >= self.eval_batch_size
+                     or len(self.offspring_x) <= 1)
+        reward, reward_parts = self.round_reward.observe(chosen_y, chosen_g, end_round=end_round)
         self.last_reward_components = reward_parts
         self.archive_g = np.vstack((self.archive_g, chosen_g))
         if self.init_policy is None:
@@ -1386,9 +1371,10 @@ def _rollout_episode_impl(state_dict_cpu, cfg_dict, problem_name, dim, seed, eps
         "offspring_rollout": offspring_rollout,
         "episode_reward": float(total_reward),
         "episode_steps": int(len(transitions)),
-        "reward_igd": float(np.mean([part["reward_igd"] for part in reward_components])),
-        "reward_explore": float(np.mean([part["reward_explore"] for part in reward_components])),
+        "reward_hv": float(np.mean([part["reward_hv"] for part in reward_components])),
+        "reward_cv": float(np.mean([part["reward_cv"] for part in reward_components])),
         "reward_components": reward_components,
+        "reward_population": env.round_reward.metadata(),
         "logging_reward": float(total_reward),
         "logging_steps": int(len(transitions)),
         "env_key": env_key(problem_name, dim),
@@ -1476,9 +1462,9 @@ def save_training_checkpoint(
                 "mean_reward": float(mean_reward),
                 "state_dict": state_dict_to_save,
                 "config": cfg.__dict__.copy(),
+                "reward_granularity": "round", "reward_assignment": "last_fe",
+                "reward_population_size": cfg.init_size, "reward_hv_weight": 1.0, "reward_cv_weight": 1.0,
                 "offspring_value_coef": cfg.offspring_value_coef,
-                "reward_beta": EXPLORATION_BETA,
-                "reward_igd_weight": IGD_REWARD_WEIGHT,
             },
             best_path,
         )
@@ -1493,9 +1479,9 @@ def save_training_checkpoint(
             "mean_reward": float(mean_reward),
             "state_dict": agent.state_dict(),
             "config": cfg.__dict__.copy(),
+                "reward_granularity": "round", "reward_assignment": "last_fe",
+                "reward_population_size": cfg.init_size, "reward_hv_weight": 1.0, "reward_cv_weight": 1.0,
             "offspring_value_coef": cfg.offspring_value_coef,
-            "reward_beta": EXPLORATION_BETA,
-            "reward_igd_weight": IGD_REWARD_WEIGHT,
         },
         epoch_path,
     )
@@ -1689,8 +1675,8 @@ def train_codein(
         f"init_fe={cfg.init_size}",
         f"max_fe={cfg.max_fe}",
         f"reward={cfg.reward}",
-        f"reward_beta={EXPLORATION_BETA:g}",
-        f"reward_igd_weight={IGD_REWARD_WEIGHT:g}",
+        "reward_granularity=round", "reward_assignment=last_fe",
+        f"reward_population_size={cfg.init_size}", "reward_hv_weight=1", "reward_cv_weight=1",
         f"reward_norm={int(bool(cfg.reward_norm))}",
         f"agent={cfg.agent_name}",
         f"policy={cfg.policy_mode}",
@@ -1831,8 +1817,8 @@ def train_codein(
                     {
                         "rewards": [],
                         "reward_per_fe": [],
-                        "reward_igd": [],
-                        "reward_explore": [],
+                        "reward_hv": [],
+                        "reward_cv": [],
                         "init_hv": [],
                         "final_hv": [],
                         "final_igd": [],
@@ -1840,8 +1826,8 @@ def train_codein(
                 )
                 ep_reward = float(result.get("logging_reward", result["episode_reward"]))
                 ep_steps = max(int(result.get("logging_steps", result.get("episode_steps", 0))), 1)
-                bucket["reward_igd"].append(result["reward_igd"])
-                bucket["reward_explore"].append(result["reward_explore"])
+                bucket["reward_hv"].append(result["reward_hv"])
+                bucket["reward_cv"].append(result["reward_cv"])
                 bucket["rewards"].append(ep_reward)
                 bucket["reward_per_fe"].append(ep_reward / float(ep_steps))
                 bucket["init_hv"].append(float(result["init_hv"]))
@@ -1852,13 +1838,17 @@ def train_codein(
                 for result in results:
                     for diagnostic in result.get("parent_diagnostics", []):
                         fp.write(json.dumps(dict(epoch=epoch,env=result["env_key"],**diagnostic))+"\n")
+            with open(os.path.join(run_dir,"reward_rounds.jsonl"),"a",encoding="utf-8") as fp:
+                for result in results:
+                    for number, parts in enumerate(result["reward_population"]["rounds"], 1):
+                        fp.write(json.dumps(dict(epoch=epoch,env=result["env_key"],round=number,**parts))+"\n")
             per_env_summaries = {}
             for key, stats in sorted(per_env_stats.items()):
                 if len(stats["rewards"]) == 0:
                     continue
                 per_env_summaries[key] = {
-                    "reward_igd": float(np.mean(stats["reward_igd"])),
-                    "reward_explore": float(np.mean(stats["reward_explore"])),
+                    "reward_hv": float(np.mean(stats["reward_hv"])),
+                    "reward_cv": float(np.mean(stats["reward_cv"])),
                     "mean_reward": float(np.mean(stats["rewards"])),
                     "mean_reward_per_fe": float(np.mean(stats["reward_per_fe"])),
                     "init_hv": float(np.mean(stats["init_hv"])),
@@ -1871,10 +1861,10 @@ def train_codein(
             mean_ep_reward = float(np.mean([
                 value["mean_reward_per_fe"] for value in per_env_summaries.values()
             ])) if per_env_summaries else 0.0
-            mean_reward_igd = float(np.mean([v["reward_igd"] for v in per_env_summaries.values()]))
-            mean_reward_explore = float(np.mean([v["reward_explore"] for v in per_env_summaries.values()]))
-            log(f"epoch {epoch}/{logged_epoch_target} | reward_igd = {mean_reward_igd:.8f} | "
-                f"reward_explore = {mean_reward_explore:.8f} | reward_beta = {EXPLORATION_BETA:g} | reward_igd_weight = {IGD_REWARD_WEIGHT:g}")
+            mean_reward_hv = float(np.mean([v["reward_hv"] for v in per_env_summaries.values()]))
+            mean_reward_cv = float(np.mean([v["reward_cv"] for v in per_env_summaries.values()]))
+            log(f"epoch {epoch}/{logged_epoch_target} | reward_hv = {mean_reward_hv:.8f} | "
+                f"reward_cv = {mean_reward_cv:.8f} | reward_granularity = round")
             if bool(getattr(cfg, "cuda_cleanup_before_update", False)):
                 _cleanup_cuda_cache(cfg.device, rounds=3, sleep_sec=1.0)
             update_start_time = time.perf_counter()

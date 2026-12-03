@@ -49,10 +49,8 @@ from reward import (
     hypervolume,
     pareto_front,
     DEFAULT_REWARD,
-    EXPLORATION_BETA,
-    IGD_REWARD_WEIGHT,
     REWARD_CHOICES,
-    compute_env_reward,
+    RoundReward,
     feasible_mask,
     normalize_reward,
 )
@@ -647,10 +645,14 @@ class StepRecord:
     hv: float
     igd: float | None
     archive_size: int
-    reward_igd: float
-    reward_explore: float
-    igd_all_before: float
-    igd_all_after: float
+    reward_hv: float
+    reward_cv: float
+    hv_before: float
+    hv_after: float
+    cv_before: float
+    cv_after: float
+    round_end: bool
+    round_size: int
 
 
 def feasible_metrics(archive_y, archive_g, ref_point, true_pareto):
@@ -730,8 +732,7 @@ def run_policy_rollout_batched(
     fe_history = [int(args.init_fe)]
     archive_g = np.asarray(archive_g_init, dtype=np.float32).copy()
     scale = initial_constraint_scale(archive_g)
-    objective_offset = np.asarray(archive_y_init, dtype=np.float64).min(axis=0)
-    objective_scale = np.maximum(np.ptp(np.asarray(archive_y_init, dtype=np.float64), axis=0), 1e-8)
+    round_reward = RoundReward(archive_y_init, archive_g_init, ref_point, capacity=int(args.init_fe))
     front, hv, igd = feasible_metrics(archive_y, archive_g, ref_point, true_pareto)
     hv_history = [hv]
     igd_history = [igd]
@@ -832,20 +833,8 @@ def run_policy_rollout_batched(
             if codein:
                 g_sur_mean = np.delete(g_sur_mean, selected_idx, axis=0)
                 g_sur_std = np.delete(g_sur_std, selected_idx, axis=0)
-            step_reward, reward_parts = compute_env_reward(
-                previous_archive_x=archive_x,
-                previous_archive_y=archive_y,
-                selected_x=selected_x,
-                selected_y=selected_true,
-                selected_g=selected_g,
-                constraint_scale=scale,
-                lower_bound=np.full(int(args.dim), float(problem.lower)),
-                upper_bound=np.full(int(args.dim), float(problem.upper)),
-                reference_y=true_pareto,
-                objective_offset=objective_offset,
-                objective_scale=objective_scale,
-                return_components=True,
-            )
+            step_reward, reward_parts = round_reward.observe(
+                selected_true, selected_g, end_round=(step + 1 >= n_evo_steps or _ + 1 >= pool_evals or len(offspring_x) <= 1))
             archive_g = np.vstack((archive_g, selected_g))
 
             archive_x = np.vstack([archive_x, selected_x]).astype(np.float32)
@@ -866,10 +855,14 @@ def run_policy_rollout_batched(
                 surrogate_y=selected_pred.astype(float).tolist(),
                 true_y=selected_true.reshape(-1).astype(float).tolist(),
                 reward=step_reward,
-                reward_igd=reward_parts["reward_igd"],
-                reward_explore=reward_parts["reward_explore"],
-                igd_all_before=reward_parts["igd_all_before"],
-                igd_all_after=reward_parts["igd_all_after"],
+                reward_hv=reward_parts["reward_hv"],
+                reward_cv=reward_parts["reward_cv"],
+                hv_before=reward_parts["hv_before"],
+                hv_after=reward_parts["hv_after"],
+                cv_before=reward_parts["cv_before"],
+                cv_after=reward_parts["cv_after"],
+                round_end=reward_parts["round_end"],
+                round_size=reward_parts["round_size"],
                 hv=float(hv),
                 igd=igd,
                 archive_size=int(archive_x.shape[0]),
@@ -899,13 +892,11 @@ def run_policy_rollout_batched(
         "parent_diagnostics": parent_diagnostics,
         "surrogate_model": surrogate_model_name(args),
         "candidate_solver": pool_solver,
-        "reward_beta": EXPLORATION_BETA,
-        "reward_igd_weight": IGD_REWARD_WEIGHT,
-        "reward_objective_offset": objective_offset.tolist(),
-        "reward_objective_scale": objective_scale.tolist(),
-        "reward_igd": float(np.mean([row.reward_igd for row in history])) if history else 0.0,
-        "reward_explore": float(np.mean([row.reward_explore for row in history])) if history else 0.0,
+        "reward_hv": float(np.mean([row.reward_hv for row in history])) if history else 0.0,
+        "reward_cv": float(np.mean([row.reward_cv for row in history])) if history else 0.0,
         "reward": reward,
+        "reward_population": round_reward.metadata(),
+        "reward_granularity": "round", "reward_assignment": "last_fe",
         "agent_name": args.agent_name,
         "policy_name": policy_key,
         "policy_mode": args.policy_mode,
@@ -981,8 +972,7 @@ def run_policy_rollout(
     fe_history = [int(args.init_fe)]
     archive_g = np.asarray(archive_g_init, dtype=np.float32).copy()
     scale = initial_constraint_scale(archive_g)
-    objective_offset = np.asarray(archive_y_init, dtype=np.float64).min(axis=0)
-    objective_scale = np.maximum(np.ptp(np.asarray(archive_y_init, dtype=np.float64), axis=0), 1e-8)
+    round_reward = RoundReward(archive_y_init, archive_g_init, ref_point, capacity=int(args.init_fe))
     front, hv, igd = feasible_metrics(archive_y, archive_g, ref_point, true_pareto)
     hv_history = [hv]
     igd_history = [igd]
@@ -1018,20 +1008,8 @@ def run_policy_rollout(
         selected_x = offspring_x[selected_idx : selected_idx + 1]
         selected_pred = offspring_pred[selected_idx]
         selected_true, selected_g = evaluate_objectives_and_constraints(problem, selected_x)
-        step_reward, reward_parts = compute_env_reward(
-            previous_archive_x=archive_x,
-            previous_archive_y=archive_y,
-            selected_x=selected_x,
-            selected_y=selected_true,
-            selected_g=selected_g,
-            constraint_scale=scale,
-            lower_bound=np.full(int(args.dim), float(problem.lower)),
-            upper_bound=np.full(int(args.dim), float(problem.upper)),
-            reference_y=true_pareto,
-            objective_offset=objective_offset,
-            objective_scale=objective_scale,
-            return_components=True,
-        )
+        step_reward, reward_parts = round_reward.observe(
+            selected_true, selected_g, end_round=True)
         archive_g = np.vstack((archive_g, selected_g))
 
         archive_x = np.vstack([archive_x, selected_x]).astype(np.float32)
@@ -1051,10 +1029,14 @@ def run_policy_rollout(
             surrogate_y=selected_pred.astype(float).tolist(),
             true_y=selected_true.reshape(-1).astype(float).tolist(),
             reward=step_reward,
-            reward_igd=reward_parts["reward_igd"],
-            reward_explore=reward_parts["reward_explore"],
-            igd_all_before=reward_parts["igd_all_before"],
-            igd_all_after=reward_parts["igd_all_after"],
+            reward_hv=reward_parts["reward_hv"],
+            reward_cv=reward_parts["reward_cv"],
+            hv_before=reward_parts["hv_before"],
+            hv_after=reward_parts["hv_after"],
+            cv_before=reward_parts["cv_before"],
+            cv_after=reward_parts["cv_after"],
+            round_end=reward_parts["round_end"],
+            round_size=reward_parts["round_size"],
             hv=float(hv),
             igd=igd,
             archive_size=int(archive_x.shape[0]),
@@ -1074,13 +1056,11 @@ def run_policy_rollout(
         "batch": int(getattr(args, "batch", 1)),
         "surrogate_model": surrogate_model_name(args),
         "candidate_solver": pool_solver,
-        "reward_beta": EXPLORATION_BETA,
-        "reward_igd_weight": IGD_REWARD_WEIGHT,
-        "reward_objective_offset": objective_offset.tolist(),
-        "reward_objective_scale": objective_scale.tolist(),
-        "reward_igd": float(np.mean([row.reward_igd for row in history])) if history else 0.0,
-        "reward_explore": float(np.mean([row.reward_explore for row in history])) if history else 0.0,
+        "reward_hv": float(np.mean([row.reward_hv for row in history])) if history else 0.0,
+        "reward_cv": float(np.mean([row.reward_cv for row in history])) if history else 0.0,
         "reward": reward,
+        "reward_population": round_reward.metadata(),
+        "reward_granularity": "round", "reward_assignment": "last_fe",
         "agent_name": args.agent_name,
         "policy_name": policy_name.lower(),
         "agent_pth": args.agent_pth,
@@ -1347,7 +1327,7 @@ def main(agent_name: str = "codein") -> None:
             log(f"test | problem = {args.problem} | dim = {args.dim} | seed = {seed} | solver = {args.solver}")
             log(f"reference_point = {ref_point.tolist()}")
             log(f"parent={args.parent_kind} | parent_decode={args.parent_decode} | radii={args.parent_radii} | pmin={args.parent_min} | parents={args.num_seeds} | population={args.offspring_size} | region_scope=warmstart | checkpoint={args.agent_pth}")
-            log(f"reward = {reward} | reward_beta = {EXPLORATION_BETA:g} | reward_igd_weight = {IGD_REWARD_WEIGHT:g} | policy = {args.policy_mode} | temperature = {args.temperature:g}")
+            log(f"reward = {reward} | reward_population_size = {args.init_fe} | reward_assignment = last_fe | policy = {args.policy_mode} | temperature = {args.temperature:g}")
             seed_result = {
                 "seed": seed, "reference_point": ref_point.tolist(), "test_log_path": str(log_path.resolve()),
                 "infill_results": {}, "baseline_results": {},
@@ -1364,8 +1344,8 @@ def main(agent_name: str = "codein") -> None:
                     compare_mode=len(cases) > 1, logger=log, run_label=label, reward=reward,
                     initial_archive=initial_archive,
                 )
-                log(f"{label} | reward_igd = {result['reward_igd']:.8f} | "
-                    f"reward_explore = {result['reward_explore']:.8f}")
+                log(f"{label} | reward_hv = {result['reward_hv']:.8f} | "
+                    f"reward_cv = {result['reward_cv']:.8f}")
                 histories[group, name].append(result)
                 if group == "primary":
                     seed_result["primary"] = result
@@ -1389,7 +1369,7 @@ def main(agent_name: str = "codein") -> None:
     primary_metrics = aggregate["primary", primary]
     summary = {
         "problem": args.problem, "dim": args.dim, "seeds": seeds,
-        "agent_name": args.agent_name, "primary_policy": primary, "reward": reward, "reward_beta": EXPLORATION_BETA, "reward_igd_weight": IGD_REWARD_WEIGHT,
+        "agent_name": args.agent_name, "primary_policy": primary, "reward": reward, "reward_granularity": "round", "reward_assignment": "last_fe", "reward_population_size": args.init_fe, "reward_hv_weight": 1.0, "reward_cv_weight": 1.0,
         "compare_infill_resolved": infill_names, "compare_algo_resolved": algo_names,
         "reference_front": true_pareto.tolist(),
         "primary": primary_metrics,
