@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from pymoo.algorithms.moo.nsga2 import NSGA2
@@ -18,6 +18,7 @@ class NSGA2Result:
     x: np.ndarray
     mean: np.ndarray
     constraints: np.ndarray
+    info: dict = field(default_factory=dict)
 
 
 class _SurrogateProblem(Problem):
@@ -50,6 +51,7 @@ def run_surrogate_nsga2(
     *,
     constraint_surrogate=None,
     seed_x=None,
+    region=None,
 ) -> NSGA2Result:
     """Return new candidates ranked using predicted objectives and G <= 0.
 
@@ -73,7 +75,20 @@ def run_surrogate_nsga2(
     if not np.isfinite(lower).all() or not np.isfinite(upper).all() or np.any(lower > upper):
         raise ValueError("NSGA-II requires finite, ordered bounds.")
     rng = np.random.default_rng(seed)
-    if seed_x is None:
+    info = {}
+    if region is not None:
+        from solver.region import sample_region_sources
+        if seed_x is None:
+            raise ValueError("Region requires explicit parent sources.")
+        sources = np.asarray(seed_x, dtype=float)
+        sources = sources[unique_non_parent_indices(sources, archive[:0])]
+        if len(sources) < 2 or not region.contains(sources).all():
+            raise ValueError("Region parents must be distinct and inside the selected region.")
+        retained = sources if len(sources) <= pop_size else sources[rng.choice(len(sources), pop_size, replace=False)]
+        fill, retries = sample_region_sources(region, sources, pop_size-len(retained), rng, exclude=retained)
+        initial = np.vstack((retained, fill))
+        info = dict(init_from_archive=len(retained), init_added=len(fill), pool_fill=0, retries=retries)
+    elif seed_x is None:
         seeds = archive[unique_non_parent_indices(archive, archive[:0])]
         initial = seeds[rng.choice(len(seeds), size=min(len(seeds), pop_size), replace=False)]
     else:
@@ -83,6 +98,8 @@ def run_surrogate_nsga2(
         initial = seeds[unique_non_parent_indices(seeds, archive[:0])]
     if not np.isfinite(initial).all() or np.any(initial < lower) or np.any(initial > upper):
         raise ValueError("Initial NSGA-II seeds must be finite and within bounds.")
+    if region is None:
+        info = dict(init_from_archive=len(initial), init_added=max(0,pop_size-len(initial)), pool_fill=0, retries=0)
     if len(initial) < pop_size:
         unit = latin_hypercube_sample(
             n_samples=pop_size - len(initial), dim=n_var, lower=0.0, upper=1.0,
@@ -113,18 +130,28 @@ def run_surrogate_nsga2(
     candidates = population[unique_non_parent_indices(population.get("X"), archive)]
     if len(candidates) < pop_size:
         existing = np.asarray(candidates.get("X")).reshape(-1, n_var)
-        fill = sample_unique_non_parent(
-            lower=lower, upper=upper, archive_x=archive, existing_x=existing,
-            n_samples=pop_size - len(candidates), rng=rng,
-        )
+        if region is None:
+            fill = sample_unique_non_parent(
+                lower=lower, upper=upper, archive_x=archive, existing_x=existing,
+                n_samples=pop_size - len(candidates), rng=rng,
+            )
+        else:
+            fill, retries = sample_region_sources(region, sources, pop_size-len(candidates), rng,
+                                                   exclude=np.vstack((archive, existing)))
+            info["pool_fill"] = len(fill)
+            info["retries"] += retries
         if len(unique_non_parent_indices(fill, np.vstack((archive, existing)))) != len(fill):
             raise ValueError("Could not sample enough distinct candidates outside the archive.")
+        info["pool_fill"] = len(fill)
         additions = Population.new("X", fill)
         result.algorithm.evaluator.eval(proxy, additions)
         candidates = Population.merge(candidates, additions)
     selected = result.algorithm.survival.do(proxy, candidates, n_survive=pop_size, random_state=rng)
+    if region is not None:
+        info["offspring_in_region"] = float(region.contains(selected.get("X")).mean())
     return NSGA2Result(
         x=np.asarray(selected.get("X")),
         mean=np.asarray(selected.get("F")),
         constraints=np.asarray(selected.get("G")).reshape(len(selected), n_constraints),
+        info=info,
     )

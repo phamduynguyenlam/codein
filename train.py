@@ -1,5 +1,6 @@
 import os
 import argparse
+import json
 import copy
 import gc
 import math
@@ -17,6 +18,8 @@ import torch.optim as optim
 import numpy as np
 
 from agents.codein import ARCHIVE_INPUTS, CodeIn, tensor_policy_state
+from agents.parent_policy import ParentDecision
+from parent_config import add_parent_arguments, resolve_parent_config, parent_model_kwargs
 from solver.solver import DEFAULT_POOL_SOLVER, POOL_SOLVERS, normalize_solver_name, solve
 from problem.constraints import evaluate_objectives_and_constraints, initial_constraint_scale
 from problem.problem import DAS_PROBLEMS, DEFAULT_TRAIN_DIM, MW_PROBLEMS, get_reference_point, make_problem, reference_front
@@ -84,7 +87,15 @@ class TrainConfig:
     rollout_device: str = "cpu"
     surrogate_device: str = "cpu"
     agent_name: str = "codein"
-    num_seeds: int = 40
+    parent_schema: int = 2
+    parent_kind: str = "grade"
+    parent_radii: tuple | None = None
+    parent_min: int | None = None
+    parent_decode: str = "sample"
+    parent_decode_train: str = "sample"
+    parent_decode_test: str = "greedy"
+    region_scope: str = "warmstart"
+    num_seeds: int | None = 40
     temperature: float = 0.01
     value_coef: float = 0.5
     offspring_value_coef: float = 0.5
@@ -266,6 +277,11 @@ def clone_state_dict_cpu(model):
     return {k: v.detach().cpu() for k, v in model.state_dict().items()}
 
 
+def module_gradient_norm(module):
+    terms = [p.grad.detach().square().sum() for p in module.parameters() if p.grad is not None]
+    return torch.stack(terms).sum().sqrt() if terms else torch.tensor(0.)
+
+
 def soft_update_target_network(target_model, online_model, tau: float) -> None:
     tau_value = float(tau)
     one_minus_tau = 1.0 - tau_value
@@ -293,6 +309,7 @@ def build_agent_init_kwargs(cfg_like, *, epsilon=None):
         "ff_dim": int(get_value("ff_dim")),
         "dropout": float(get_value("dropout")),
     }
+    kwargs.update(parent_model_kwargs(cfg_like))
     return kwargs
 
 
@@ -318,7 +335,8 @@ def parse_args(configure_parser=None):
     parser.add_argument("--reward", type=normalize_reward, choices=REWARD_CHOICES, default=DEFAULT_REWARD)
     parser.add_argument("--num_workers", type=int, default=None)
     parser.add_argument("--device", type=str, default=None)
-    parser.add_argument("--parents", dest="num_seeds", type=int, default=TrainConfig.num_seeds)
+    add_parent_arguments(parser)
+    parser.add_argument("--offspring_size", type=int, default=None)
     parser.add_argument("--policy_mode", choices=("softmax_sample", "q_greedy"), default=TrainConfig.policy_mode, help="Select one offspring per evaluation, rescoring the remaining pool each time.")
     parser.add_argument("--temperature", type=float, default=TrainConfig.temperature)
     parser.add_argument("--value_coef", type=float, default=TrainConfig.value_coef)
@@ -338,6 +356,7 @@ def parse_args(configure_parser=None):
     args.cuda_cleanup_before_update = None
     args.cuda_cleanup_after_update = None
     args.ray = False
+    vars(args).update(resolve_parent_config(vars(args), training=True))
     return args
 
 def latin_hypercube_sample(n_samples, dim, lower, upper, seed):
@@ -383,7 +402,7 @@ def make_nsga2_problem_adapter(problem, n_obj):
 
 
 def generate_offspring_pool(cfg_dict, archive_x, archive_y, nsga2_problem, seed, seed_x=None,
-                            constraint_surrogate=None):
+                            constraint_surrogate=None, region=None):
     surrogate = build_named_surrogate_from_cfg(
         cfg_dict,
         archive_x=archive_x,
@@ -402,6 +421,7 @@ def generate_offspring_pool(cfg_dict, archive_x, archive_y, nsga2_problem, seed,
         saea_steps=int(cfg_dict.get("saea_steps", TrainConfig.saea_steps)),
         seed=int(seed),
         seed_x=seed_x,
+        **({"region": region} if region is not None else {}),
         **solver_kwargs,
     )
     return (
@@ -409,8 +429,7 @@ def generate_offspring_pool(cfg_dict, archive_x, archive_y, nsga2_problem, seed,
         np.asarray(result.x, dtype=np.float32),
         np.asarray(result.mean, dtype=np.float32),
         np.asarray(result.std if result.std is not None else surrogate.predict_std(result.x), dtype=np.float32),
-        {"constraint_mean": np.asarray(result.constraints, dtype=np.float32)}
-        if result.constraints is not None else {},
+        dict(result.info, **({"constraint_mean": np.asarray(result.constraints, dtype=np.float32)} if result.constraints is not None else {})),
     )
 
 
@@ -479,15 +498,17 @@ def _batch_codein_constraints(states, device, *, include_offspring):
 
 
 def compute_codein_init_losses(agent, decisions, device):
-    states, grades, _, returns = zip(*decisions)
+    states = [decision.state_before for decision in decisions]
+    returns = [decision.return_value for decision in decisions]
     keys = ("x_true", "y_true", "progress", "lower_bound", "upper_bound")
     inputs = {key: to_tensor(pad_stack_rows([state[key] for state in states]), device) for key in keys}
     inputs.update(_batch_codein_constraints(states, device, include_offspring=False))
     inputs["archive_mask"] = torch.as_tensor(build_row_mask([state["x_true"] for state in states]), device=device)
-    logits, values, mask = agent.init_policy(**inputs)
-    actions = torch.as_tensor(pad_stack_rows(grades, pad_value=1), dtype=torch.long, device=device) - 1
-    log_probs = torch.distributions.Categorical(logits=logits).log_prob(actions)
-    log_probs = log_probs.masked_fill(~mask, 0.0).sum(dim=1)
+    log_probs, values, entropy = agent.evaluate_parents(inputs, [d.action for d in decisions])
+    agent.last_parent_stats = dict(parent_logp=log_probs.detach().mean(),
+        logp_error=(log_probs.detach()-to_tensor([d.old_log_prob for d in decisions],device)).abs().max(),
+        parent_entropy=entropy.detach().mean(), advantage_mean=(to_tensor(returns,device)-values).detach().mean(),
+        advantage_std=(to_tensor(returns,device)-values).detach().std(unbiased=False))
     returns = to_tensor(returns, device)
     advantage = (returns - values).detach()
     return -(advantage * log_probs).mean(), 0.5 * (values - returns.detach()).square().mean()
@@ -496,20 +517,29 @@ def compute_codein_init_losses(agent, decisions, device):
 def backward_codein_init(agent, decisions, cfg):
     groups = {}
     for decision in decisions:
-        groups.setdefault(decision[0]["y_true"].shape[1], []).append(decision)
+        groups.setdefault(decision.state_before["y_true"].shape[1], []).append(decision)
     policy_loss, value_loss = 0.0, 0.0
+    diagnostics = []
     # Accumulate gradients in small groups instead of retaining every archive attention graph.
     for group in groups.values():
-        group = sorted(group, key=lambda sample: len(sample[0]["x_true"]))
+        group = sorted(group, key=lambda sample: len(sample.state_before["x_true"]))
         for start in range(0, len(group), cfg.aux_batch_size):
             chunk = group[start:start + cfg.aux_batch_size]
             init, value = compute_codein_init_losses(agent, chunk, cfg.device)
             weight = len(chunk) / len(decisions)
+            diagnostics.append((weight,agent.last_parent_stats.copy()))
             (weight * (init + cfg.value_coef * value)).backward()
             policy_loss = policy_loss + weight * init.detach()
             value_loss = value_loss + weight * value.detach()
     if not decisions:
         return 0.0, 0.0
+    mean = sum(weight*stats["advantage_mean"] for weight,stats in diagnostics)
+    variance = sum(weight*(stats["advantage_std"]**2+(stats["advantage_mean"]-mean)**2) for weight,stats in diagnostics)
+    agent.last_parent_stats = dict(
+        parent_logp=sum(weight*stats["parent_logp"] for weight,stats in diagnostics),
+        parent_entropy=sum(weight*stats["parent_entropy"] for weight,stats in diagnostics),
+        logp_error=torch.stack([stats["logp_error"] for _,stats in diagnostics]).max(),
+        advantage_mean=mean, advantage_std=variance.clamp_min(0).sqrt())
     return tuple(torch.stack((policy_loss, value_loss)).cpu().tolist())
 
 
@@ -1000,20 +1030,24 @@ class DiscSAEAEnv:
         return self.surrogate
 
     def _refresh_offspring(self):
-        seed_x = None
+        seed_x, region = None, None
         if self.init_policy is not None:
-            self.seed_count = min(
-                int(self.cfg.get("num_seeds", TrainConfig.num_seeds)),
-                len(self.archive_x), int(self.cfg.get("offspring_size", TrainConfig.offspring_size)),
-            )
-            state = self._archive_policy_state()
+            kind = self.cfg.get("parent_kind", "grade")
+            self.seed_count = (min(int(self.cfg.get("num_seeds",40)),len(self.archive_x),int(self.cfg.get("offspring_size",40)))
+                               if kind == "grade" else int(self.cfg.get("offspring_size",40)))
+            state_before = self._archive_policy_state()
             with torch.no_grad():
-                indices, grades, log_probs, _ = self.init_policy.choose_seeds(
-                    sample=True, **tensor_policy_state(state, self.cfg.get("rollout_device", "cpu")),
-                )
-            self.init_decisions.append((self.t, state, grades[0].cpu().numpy(), log_probs[0].cpu().numpy()))
-            self.parent_indices = indices[0].cpu().numpy().copy()
+                selection = self.init_policy.choose_parents(
+                    tensor_policy_state(state_before,self.cfg.get("rollout_device","cpu")),
+                    decode=self.cfg.get("parent_decode", "sample"))
+            self.parent_indices = selection.indices[0].detach().cpu().numpy().copy()
+            self.init_decisions.append((self.t, ParentDecision(state_before, selection.action.detached_row(),
+                self.parent_indices.copy(), float(selection.log_prob[0]))))
+            self.seed_count = len(self.parent_indices)
             seed_x = self.archive_x[self.parent_indices]
+            region = selection.region[0] if selection.region is not None else None
+            diagnostics = dict(selection.diagnostics[0], parent_logp=float(selection.log_prob[0]),
+                               parent_entropy=float(selection.entropy[0]), step=self.t)
         constraint_surrogate = None
         solver_name = normalize_solver_name(self.cfg.get("solver", DEFAULT_POOL_SOLVER))
         if self.archive_g.shape[1] and (self.init_policy is not None or solver_name in {"nsga2", "nsga3"}):
@@ -1025,8 +1059,11 @@ class DiscSAEAEnv:
             nsga2_problem=self.nsga2_problem,
             seed=int(self.seed) + int(self.t),
             seed_x=seed_x,
-            constraint_surrogate=constraint_surrogate,
+            constraint_surrogate=constraint_surrogate, region=region,
         )
+        if self.init_policy is not None:
+            diagnostics.update({k:v for k,v in offspring_info.items() if k != "constraint_mean"})
+            self.parent_diagnostics.append(diagnostics)
         self.surrogate = surrogate
         self.offspring_x = np.asarray(offspring_x, dtype=np.float32)
         self.offspring_y = np.asarray(offspring_y, dtype=np.float32)
@@ -1122,6 +1159,7 @@ class DiscSAEAEnv:
             self.archive_sigma_history = np.zeros_like(self.archive_y_history)
         else:
             self.init_decisions = []
+            self.parent_diagnostics = []
         self.ref_point = get_reference_point(self.archive_y)
         self.init_hv = self.current_hv()
         self.reward_reference_y = reference_front(self.problem_name, self.dim)
@@ -1330,8 +1368,8 @@ def _rollout_episode_impl(state_dict_cpu, cfg_dict, problem_name, dim, seed, eps
             discounted = transitions[i][11] + float(cfg_dict.get("gamma", TrainConfig.gamma)) * discounted
             returns[i] = discounted
         init_rollout = [
-            (init_state, grades, log_probs, returns[step])
-            for step, init_state, grades, log_probs in env.init_decisions
+            ParentDecision(decision.state_before, decision.action, decision.parent_indices, decision.old_log_prob, returns[step])
+            for step, decision in env.init_decisions
         ]
     elif bool(cfg_dict.get("reward_norm", False)):
         transitions = _normalize_episode_transition_rewards(transitions)
@@ -1344,6 +1382,7 @@ def _rollout_episode_impl(state_dict_cpu, cfg_dict, problem_name, dim, seed, eps
     return {
         "transitions": transitions,
         "init_rollout": init_rollout,
+        "parent_diagnostics": env.parent_diagnostics if codein else [],
         "offspring_rollout": offspring_rollout,
         "episode_reward": float(total_reward),
         "episode_steps": int(len(transitions)),
@@ -1424,7 +1463,7 @@ def save_training_checkpoint(
     hidden_tag = f"h{int(cfg.hidden_dim)}"
     problem_tag = str(problem_name).lower()
     agent_tag = str(getattr(cfg, "agent_log_key", cfg.agent_name)).lower()
-    file_prefix = f"{agent_tag}_problem_{problem_tag}_{reward_tag}_{hidden_tag}"
+    file_prefix = f"{agent_tag}_problem_{problem_tag}_{reward_tag}_{hidden_tag}_p{cfg.parent_kind}"
 
     if mean_reward > best_reward:
         best_path = os.path.join(cfg.weight_dir, f"{file_prefix}_best_reward.pth")
@@ -1504,7 +1543,7 @@ def train_codein(
     agent_name="codein",
     cuda_cleanup_before_update=None,
     cuda_cleanup_after_update=None,
-    num_seeds=TrainConfig.num_seeds,
+    num_seeds=None,
     temperature=TrainConfig.temperature,
     value_coef=TrainConfig.value_coef,
     q_coef=TrainConfig.q_coef,
@@ -1514,6 +1553,7 @@ def train_codein(
     aux_batch_size=TrainConfig.aux_batch_size,
     archive_bucket_size=TrainConfig.archive_bucket_size,
     policy_mode=TrainConfig.policy_mode,
+    parent_kind=None, parent_radii=None, parent_min=None, parent_decode=None, offspring_size=None,
 ):
     cfg = TrainConfig()
     cfg.aux_batch_size = int(aux_batch_size)
@@ -1557,7 +1597,9 @@ def train_codein(
     cfg.rollout_device = str(rollout_device)
     cfg.surrogate_device = str(surrogate_device)
     cfg.agent_name = str(agent_name).lower()
-    cfg.num_seeds = int(num_seeds)
+    cfg.__dict__.update(resolve_parent_config(dict(parent_kind=parent_kind, parent_radii=parent_radii,
+        parent_min=parent_min, parent_decode=parent_decode, num_seeds=num_seeds,
+        offspring_size=offspring_size, solver=cfg.solver), training=True))
     cfg.temperature = float(temperature)
     cfg.value_coef, cfg.q_coef = float(value_coef), float(q_coef)
     cfg.offspring_value_coef = float(offspring_value_coef)
@@ -1567,7 +1609,7 @@ def train_codein(
         if cfg.policy_mode not in {"softmax_sample", "q_greedy"}:
             raise ValueError("policy_mode must be softmax_sample or q_greedy.")
         cfg.reward_norm = False
-        if cfg.num_seeds < 1 or not math.isfinite(cfg.temperature) or cfg.temperature <= 0:
+        if not math.isfinite(cfg.temperature) or cfg.temperature <= 0:
             raise ValueError("num_seeds must be positive and temperature must be finite and positive.")
         if any(not math.isfinite(coef) or coef < 0 for coef in (cfg.value_coef, cfg.q_coef, cfg.offspring_value_coef)):
             raise ValueError("value_coef, q_coef and offspring_value_coef must be finite and nonnegative.")
@@ -1594,7 +1636,7 @@ def train_codein(
     log_dir = os.path.join("training_logs", cfg.agent_log_key)
     os.makedirs(log_dir, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    log_prefix = f"{cfg.agent_log_key}_train"
+    log_prefix = f"{cfg.agent_log_key}_train_p{cfg.parent_kind}"
     agent_cls = resolve_agent_cls(cfg.agent_name)
     agent = agent_cls(**build_agent_init_kwargs(cfg, epsilon=cfg.epsilon_start)).to(cfg.device)
 
@@ -1637,6 +1679,8 @@ def train_codein(
     logged_epoch_target = int(cfg.train_iters)
 
     config_parts = [
+        f"parent={cfg.parent_kind}", f"parent_decode={cfg.parent_decode}",
+        f"radii={cfg.parent_radii}", f"pmin={cfg.parent_min}", "region_scope=warmstart",
         f"seed={cfg.seed}",
         f"heldout={cfg.heldout_problem}",
         "training_set=1",
@@ -1804,6 +1848,10 @@ def train_codein(
                 bucket["final_hv"].append(float(result["final_hv"]))
                 if result["final_igd"] is not None:
                     bucket["final_igd"].append(result["final_igd"])
+            with open(os.path.join(run_dir,"parent_pools.jsonl"),"a",encoding="utf-8") as fp:
+                for result in results:
+                    for diagnostic in result.get("parent_diagnostics", []):
+                        fp.write(json.dumps(dict(epoch=epoch,env=result["env_key"],**diagnostic))+"\n")
             per_env_summaries = {}
             for key, stats in sorted(per_env_stats.items()):
                 if len(stats["rewards"]) == 0:
@@ -1870,9 +1918,18 @@ def train_codein(
                 optimizer.zero_grad()
                 if codein:
                     (cfg.q_coef * loss).backward()
+                    q_gradient = module_gradient_norm(agent)
                     if update_idx == 0:
                         init_loss, value_loss = backward_codein_init(agent, decisions, cfg)
                         offspring_value_loss = backward_offspring_value(agent, offspring_samples, cfg)
+                        diagnostics = dict(agent.last_parent_stats,
+                            q_grad_norm=q_gradient,
+                            parent_head_grad_norm=module_gradient_norm(agent.parent_policy),
+                            init_value_head_grad_norm=module_gradient_norm(agent.critic),
+                            offspring_value_head_grad_norm=module_gradient_norm(agent.offspring_critic))
+                        names = list(diagnostics)
+                        values = torch.stack([diagnostics[key] for key in names]).detach().cpu().tolist()
+                        log(f"[Epoch {epoch:04d}] parent diagnostics | " + " | ".join(f"{key}={value:.6g}" for key,value in zip(names,values)))
                         total_loss = (init_loss + cfg.value_coef * value_loss + cfg.q_coef * loss.detach().item()
                                       + cfg.offspring_value_coef * offspring_value_loss)
                         log(f"[Epoch {epoch:04d}] losses | decisions={len(decisions)} | "
@@ -1994,6 +2051,8 @@ if __name__ == "__main__":
         cuda_cleanup_after_update=args.cuda_cleanup_after_update,
         use_ray=bool(args.ray),
         num_seeds=args.num_seeds,
+        parent_kind=args.parent_kind, parent_radii=args.parent_radii, parent_min=args.parent_min,
+        parent_decode=args.parent_decode, offspring_size=args.offspring_size,
         temperature=args.temperature,
         policy_mode=args.policy_mode,
         value_coef=args.value_coef,

@@ -32,6 +32,7 @@ class SolverResult:
     acquisition: np.ndarray | None = None
     raw: Any | None = None
     constraints: np.ndarray | None = None
+    info: dict[str, Any] = field(default_factory=dict)
 
 
 SolverFn = Callable[[SolverRequest], SolverResult]
@@ -173,7 +174,7 @@ def _solve_nsga2(request: SolverRequest) -> SolverResult:
     )
     return SolverResult(
         solver="nsga2", x=result.x, y=result.mean, mean=result.mean, raw=result,
-        constraints=result.constraints,
+        constraints=result.constraints, info=result.info,
     )
 
 

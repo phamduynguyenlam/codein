@@ -8,6 +8,8 @@ from agents.base import BaseAgent, TsAttnBlock
 from agents.critic import InitCritic
 from agents.offspring_critic import OffspringCritic
 from agents.dueling_q import DuelingQDecoder
+from agents.parent_policy import make_parent_policy
+from parent_config import DEFAULT_RADII, resolve_parent_config
 
 
 def _masked_mean(embeddings, mask):
@@ -46,18 +48,18 @@ class _ConstraintEncoder(nn.Module):
 class CodeIn(BaseAgent):
     """Neural Hierarchical Infill Sampling with seed grading and infill Q-values."""
 
-    def __init__(self, hidden_dim=128, n_heads=8, ff_dim=256, dropout=0.0):
+    def __init__(self, hidden_dim=128, n_heads=8, ff_dim=256, dropout=0.0, parent_kind="grade", parent_radii=None, parent_min=None, offspring_size=40):
+        config = resolve_parent_config(dict(parent_kind=parent_kind, parent_radii=parent_radii, parent_min=parent_min, offspring_size=offspring_size), training=False)
+        parent_radii, parent_min = config["parent_radii"], config["parent_min"]
         super().__init__(hidden_dim, n_heads, ff_dim, dropout)
         self.archive_attention = TsAttnBlock(hidden_dim, n_heads, ff_dim, dropout)
         self.offspring_attention = TsAttnBlock(hidden_dim, n_heads, ff_dim, dropout)
         self.constraint_encoder = _ConstraintEncoder(hidden_dim, dropout, input_dim=3)
         self.archive_fusion = self._fusion_mlp(hidden_dim)
         self.offspring_fusion = self._fusion_mlp(hidden_dim)
-        self.init_head = nn.Sequential(
-            nn.Linear(2 * hidden_dim + 2, hidden_dim),
-            nn.GELU(),
-            nn.Linear(hidden_dim, 6),
-        )
+        self.parent_kind = parent_kind
+        self.offspring_size = int(offspring_size)
+        self.parent_policy = make_parent_policy(parent_kind, hidden_dim, parent_radii or DEFAULT_RADII, parent_min or 2)
         self.critic = InitCritic(hidden_dim)
         self.q_decoder = DuelingQDecoder(hidden_dim, aux_dim=2, dropout=dropout, logit_scale=1.0)
         self.offspring_critic = OffspringCritic(hidden_dim)
@@ -146,6 +148,13 @@ class CodeIn(BaseAgent):
         return h_a, h_A, torch.cat((p, k), dim=-1), mask
 
     def load_checkpoint_state_dict(self, state_dict):
+        # Explicit migration; only a wholly absent auxiliary critic remains optional.
+        if any(key.startswith("init_head.") for key in state_dict):
+            if any(key.startswith("parent_policy.") for key in state_dict):
+                raise ValueError("Checkpoint mixes legacy and migrated parent head keys.")
+            if self.parent_kind != "grade":
+                raise ValueError("Legacy grade checkpoint cannot initialize a trained region policy.")
+            state_dict = {("parent_policy.head." + key[len("init_head."):] if key.startswith("init_head.") else key): value for key,value in state_dict.items()}
         expected = set(self.state_dict())
         supplied = set(state_dict)
         critic_keys = {name for name in expected if name.startswith("offspring_critic.")}
@@ -168,9 +177,9 @@ class CodeIn(BaseAgent):
 
     def init_policy(self, **archive_state):
         h_a, h_A, budget, mask = self.encode_archive(**archive_state)
-        shared = h_A.unsqueeze(1).expand_as(h_a)
-        budget_by_point = budget.unsqueeze(1).expand(-1, h_a.size(1), -1)
-        logits = self.init_head(torch.cat((shared, h_a, budget_by_point), dim=-1))
+        if self.parent_kind != "grade":
+            raise ValueError("init_policy/choose_seeds compatibility interface supports grade only.")
+        logits = self.parent_policy.logits(h_a, h_A, budget)
         return logits, self.critic(torch.cat((h_A, budget), dim=-1)), mask
 
     def choose_seeds(self, *, sample, seed_count, **archive_state):
@@ -186,6 +195,30 @@ class CodeIn(BaseAgent):
         order = shuffled_scores.argsort(dim=1, descending=True, stable=True)
         indices = shuffled.gather(1, order[:, :int(seed_count)])
         return indices, grades.masked_fill(~mask, -1) + 1, log_probs, value
+
+    def choose_parents(self, archive_state, decode="sample"):
+        if decode not in {"sample", "greedy"}:
+            raise ValueError("Parent decode must be sample or greedy.")
+        h, h_A, budget, mask = self.encode_archive(**archive_state)
+        counts = torch.as_tensor(archive_state["seed_count"]).reshape(-1)
+        if len(counts) == 1: counts = counts.expand(h.size(0))
+        selection = self.parent_policy.select(
+            h, h_A, budget, mask, counts=counts, decode=decode,
+            x=self._ensure_batch(archive_state["x_true"]),
+            lower=archive_state["lower_bound"], upper=archive_state["upper_bound"],
+        )
+        selection.value = self.critic(torch.cat((h_A, budget), dim=-1))
+        return selection
+
+    def evaluate_parents(self, batch_states, stored_actions):
+        h, h_A, budget, mask = self.encode_archive(**batch_states)
+        log_prob, entropy = self.parent_policy.evaluate(
+            h, h_A, budget, mask, stored_actions,
+            x=self._ensure_batch(batch_states["x_true"]),
+            lower=batch_states["lower_bound"], upper=batch_states["upper_bound"],
+        )
+        value = self.critic(torch.cat((h_A, budget), dim=-1))
+        return log_prob, value, entropy
 
     def forward(self, x_true, y_true, x_sur, y_sur, sigma_sur, progress, lower_bound, upper_bound,
                 seed_count, archive_mask=None, candidate_mask=None, g_true=None, g_sur_mean=None,

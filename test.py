@@ -21,6 +21,7 @@ import numpy as np
 import torch
 
 from agents.codein import CodeIn, tensor_policy_state
+from parent_config import add_parent_arguments, resolve_parent_config, parent_model_kwargs
 from problem.constraints import evaluate_objectives_and_constraints, initial_constraint_scale
 from infill import (
     EPDIExploitation,
@@ -118,6 +119,7 @@ def resolve_primary_output_tag(args: argparse.Namespace, *, agent_name: str | No
         solver_name = str(getattr(args, "solver", "")).strip().lower().replace("-", "_")
         solver_family = canonical_solver_family_name(solver_name)
         agent_tag = str(agent_name if agent_name is not None else getattr(args, "agent_name", "codein")).lower()
+        agent_tag += f"_p{getattr(args, 'parent_kind', None) or 'grade'}"
         if solver_family is not None:
             return f"{agent_tag}_solver_{solver_family}"
         return agent_tag
@@ -357,21 +359,20 @@ def is_random_agent_path(agent_pth: str | None) -> bool:
 
 def resolve_default_best_reward_checkpoint(args: argparse.Namespace) -> str:
     policy_name = resolve_primary_policy_name(args)
-    checkpoint_root = Path("training_logs") / policy_name
+    checkpoint_root = Path("training_logs")
     reward_name = normalize_reward(getattr(args, "reward", DEFAULT_REWARD))
-    filename_pattern = (
-        f"{policy_name}_problem_{problem_family(args.problem).lower()}_reward_{reward_name}_*_best_reward.pth"
-    )
-    candidates = [
-        path
-        for path in checkpoint_root.rglob(filename_pattern)
-        if path.is_file()
-    ] if checkpoint_root.is_dir() else []
+    pattern = f"{policy_name}_problem_{problem_family(args.problem).lower()}_reward_{reward_name}_*_best_reward.pth"
+    requested = getattr(args,"parent_kind",None)
+    candidates, kinds = [], set()
+    for path in checkpoint_root.rglob(pattern):
+        metadata = torch.load(path,map_location="cpu",weights_only=True)
+        kind = metadata.get("config",{}).get("parent_kind","grade")
+        if requested is None or kind == requested:
+            candidates.append(path);kinds.add(kind)
     if not candidates:
-        raise FileNotFoundError(
-            f"No best-reward checkpoint found for {policy_name} on {args.problem} "
-            f"under {checkpoint_root}."
-        )
+        raise FileNotFoundError(f"No checkpoint matching parent={requested} under {checkpoint_root}.")
+    if requested is None and len(kinds)>1:
+        raise ValueError("Multiple parent modes found; pass --parent or --agent_pth: " + ", ".join(map(str,candidates)))
     selected = max(candidates, key=lambda path: (path.stat().st_mtime_ns, str(path)))
     return str(selected.resolve())
 
@@ -417,8 +418,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max_fe", type=int, default=300)
     parser.add_argument("--init_fe", type=int, default=100)
     parser.add_argument("--batch", type=int, default=5, help="Evaluations per candidate pool.")
-    parser.add_argument("--offspring_size", type=int, default=40)
-    parser.add_argument("--parents", dest="num_seeds", type=int, default=40)
+    parser.add_argument("--offspring_size", type=int, default=None)
+    add_parent_arguments(parser)
     parser.add_argument("--temperature", type=float, default=0.01)
     parser.add_argument("--reward", type=normalize_reward, choices=REWARD_CHOICES, default=DEFAULT_REWARD)
     parser.add_argument("--agent_pth", type=str, default=None)
@@ -443,6 +444,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--plot_path", type=str, default=None)
     parser.add_argument("--no_plot", action="store_true", help="Skip creating and displaying plots.")
     args = parser.parse_args()
+    args._parent_cli = {key:getattr(args,key) for key in ("parent_kind","parent_radii","parent_min","parent_decode","num_seeds","offspring_size")}
     args.surrogate_model = "gp"
     args.problem = str(args.problem).upper()
     args.saea_steps = 15
@@ -463,9 +465,9 @@ def parse_args() -> argparse.Namespace:
         parser.error("--seeds must contain distinct integers between 0 and 2**32 - 1.")
     if int(args.max_fe) <= int(args.init_fe):
         raise ValueError(f"max_fe must be greater than init_fe, got {args.max_fe} and {args.init_fe}.")
-    if int(args.offspring_size) < 2:
+    if args.offspring_size is not None and int(args.offspring_size) < 2:
         raise ValueError(f"offspring_size must be at least 2, got {args.offspring_size}.")
-    if args.num_seeds < 1 or not math.isfinite(args.temperature) or args.temperature <= 0:
+    if (args.num_seeds is not None and args.num_seeds < 1) or not math.isfinite(args.temperature) or args.temperature <= 0:
         raise ValueError("parents must be positive and temperature must be finite and positive.")
     return args
 
@@ -545,6 +547,7 @@ def generate_offspring_pool(
     step: int,
     seed_x: np.ndarray | None = None,
     constraint_surrogate=None,
+    region=None,
     solver_name: str | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[np.ndarray], dict[str, Any]]:
     if solver_name is None:
@@ -561,6 +564,7 @@ def generate_offspring_pool(
         saea_steps=int(args.saea_steps),
         seed=int(args.seed) + int(step),
         seed_x=seed_x,
+        **({"region": region} if region is not None else {}),
         **solver_kwargs,
     )
     return (
@@ -568,8 +572,7 @@ def generate_offspring_pool(
         np.asarray(result.mean, dtype=np.float32),
         np.asarray(result.std if result.std is not None else surrogate.predict_std(result.x), dtype=np.float32),
         [np.arange(int(result.x.shape[0]), dtype=np.int64)],
-        {"constraint_mean": np.asarray(result.constraints, dtype=np.float32)}
-        if result.constraints is not None else {},
+        dict(result.info, **({"constraint_mean": np.asarray(result.constraints, dtype=np.float32)} if result.constraints is not None else {})),
     )
 
 
@@ -587,6 +590,7 @@ def build_agent(
     agent_cls = resolve_agent_cls(agent_name)
     torch_load_sec = 0.0
     load_state_dict_sec = 0.0
+    checkpoint = None
     state_dict = None if state_dict_override is None else state_dict_override
 
     if state_dict is None and args.agent_pth and not bool(args.random_model):
@@ -599,14 +603,21 @@ def build_agent(
             )
             state = torch.load(args.agent_pth, map_location=map_location)
         torch_load_sec = time.perf_counter() - torch_load_started_at
-        state_dict = state["state_dict"] if isinstance(state, dict) and "state_dict" in state else state
+        checkpoint = state if isinstance(state,dict) and "state_dict" in state else {"state_dict":state}
+        state_dict = checkpoint["state_dict"]
 
+    options = dict(vars(args))
+    options.update(getattr(args,"_parent_cli",{}))
+    if state_dict_override is not None:
+        checkpoint = {"state_dict":state_dict_override}
+    vars(args).update(resolve_parent_config(options,training=False,checkpoint=checkpoint))
     agent_kwargs = {
         "hidden_dim": int(args.hidden_dim),
         "n_heads": int(args.n_heads),
         "ff_dim": int(args.ff_dim),
         "dropout": float(args.dropout),
     }
+    agent_kwargs.update(parent_model_kwargs(vars(args)))
     model_to_device_started_at = time.perf_counter()
     disc = agent_cls(**agent_kwargs).to(map_location)
     model_to_device_sec = time.perf_counter() - model_to_device_started_at
@@ -734,6 +745,7 @@ def run_policy_rollout_batched(
 
     step = 0
     pool_id = 0
+    parent_diagnostics = []
     policy_key = str(policy_name).lower()
     pool_solver = resolve_rollout_solver(args, policy_key, infill_criterion)
     codein = policy_key == "codein"
@@ -748,22 +760,26 @@ def run_policy_rollout_batched(
         }
     while step < n_evo_steps:
         pool_evals = min(batch_size, n_evo_steps - step)
-        seed_x = None
+        seed_x, region = None, None
         constraint_gp = None
         if archive_g.shape[1] and (codein or pool_solver in {"nsga2", "nsga3"}):
             constraint_gp = build_surrogate(args, archive_x, archive_g)
         if codein:
             population_size = int(args.offspring_size)
-            seed_count = min(int(args.num_seeds), len(archive_x), int(population_size))
+            seed_count = (min(int(args.num_seeds), len(archive_x), population_size)
+                          if args.parent_kind == "grade" else population_size)
             archive_state = dict(
                 x_true=archive_x, y_true=archive_y, g_true=archive_g, constraint_scale=scale,
                 seed_count=seed_count, progress=(int(args.init_fe) + step) / int(args.max_fe), **bounds,
             )
             with torch.no_grad():
-                indices, _, _, _ = disc.choose_seeds(
-                    sample=False, **tensor_policy_state(archive_state, args.device),
-                )
-            seed_x = archive_x[indices[0].cpu().numpy()]
+                selection = disc.choose_parents(tensor_policy_state(archive_state,args.device),decode=args.parent_decode)
+            parent_indices = selection.indices[0].detach().cpu().numpy()
+            seed_count = len(parent_indices)
+            seed_x = archive_x[parent_indices]
+            region = selection.region[0] if selection.region is not None else None
+            diagnostic = dict(selection.diagnostics[0],parent_logp=float(selection.log_prob[0]),
+                              parent_entropy=float(selection.entropy[0]),pool_id=pool_id)
         offspring_x, offspring_pred, offspring_sigma, offspring_groups, offspring_info = generate_offspring_pool(
             args=args,
             nsga_problem=nsga2_problem,
@@ -771,10 +787,13 @@ def run_policy_rollout_batched(
             archive_y=archive_y,
             step=pool_id,
             seed_x=seed_x,
-            constraint_surrogate=constraint_gp,
+            constraint_surrogate=constraint_gp, region=region,
             solver_name=pool_solver,
         )
         if codein:
+            diagnostic.update({key:value for key,value in offspring_info.items() if key != "constraint_mean"})
+            parent_diagnostics.append(diagnostic)
+            logger("parents | " + json.dumps(diagnostic))
             if constraint_gp is not None:
                 constraint_mean = offspring_info.pop("constraint_mean", None)
                 if constraint_mean is not None:
@@ -877,6 +896,7 @@ def run_policy_rollout_batched(
         "init_fe": int(args.init_fe),
         "evolution_fe": n_evo_steps,
         "batch": batch_size,
+        "parent_diagnostics": parent_diagnostics,
         "surrogate_model": surrogate_model_name(args),
         "candidate_solver": pool_solver,
         "reward_beta": EXPLORATION_BETA,
@@ -889,6 +909,7 @@ def run_policy_rollout_batched(
         "agent_name": args.agent_name,
         "policy_name": policy_key,
         "policy_mode": args.policy_mode,
+        "parent_config": {key:getattr(args,key) for key in ("parent_kind","parent_radii","parent_min","parent_decode","num_seeds","offspring_size","region_scope")},
         "agent_pth": args.agent_pth,
         "random_model": bool(args.random_model),
         "reference_point": ref_point.astype(float).tolist(),
@@ -1294,7 +1315,10 @@ def main(agent_name: str = "codein") -> None:
 
     set_seed(seeds[0])
     primary_agent = build_agent(args, map_location=args.device, agent_name=primary)[0] if is_agent_policy(primary) else None
-    cases = [("primary", primary, primary_policy_display_name(primary), args, primary_agent)]
+    if primary_agent is None:
+        vars(args).update(resolve_parent_config(vars(args),training=False))
+    primary_label = primary_policy_display_name(primary) + (f" ({args.parent_kind})" if primary_agent is not None else "")
+    cases = [("primary", primary, primary_label, args, primary_agent)]
     for name in infill_names:
         cases.append(("infill", name, compare_infill_display_name(name), args, None))
     for name in algo_names:
@@ -1307,7 +1331,8 @@ def main(agent_name: str = "codein") -> None:
             if not compare_args.random_model and not compare_args.agent_pth:
                 raise ValueError(f"compare_algo={name} requires --compare_agent_pth or a random model.")
             model, _ = build_agent(compare_args, map_location=args.device, agent_name=name)
-        cases.append(("algo", name, compare_algo_display_name(name), compare_args, model))
+        label = compare_algo_display_name(name) + (f" ({compare_args.parent_kind})" if model is not None else "")
+        cases.append(("algo", name, label, compare_args, model))
 
     histories = {(group, name): [] for group, name, _, _, _ in cases}
     per_seed = []
@@ -1321,6 +1346,7 @@ def main(agent_name: str = "codein") -> None:
             ref_point = get_reference_point(initial_archive[1])
             log(f"test | problem = {args.problem} | dim = {args.dim} | seed = {seed} | solver = {args.solver}")
             log(f"reference_point = {ref_point.tolist()}")
+            log(f"parent={args.parent_kind} | parent_decode={args.parent_decode} | radii={args.parent_radii} | pmin={args.parent_min} | parents={args.num_seeds} | population={args.offspring_size} | region_scope=warmstart | checkpoint={args.agent_pth}")
             log(f"reward = {reward} | reward_beta = {EXPLORATION_BETA:g} | reward_igd_weight = {IGD_REWARD_WEIGHT:g} | policy = {args.policy_mode} | temperature = {args.temperature:g}")
             seed_result = {
                 "seed": seed, "reference_point": ref_point.tolist(), "test_log_path": str(log_path.resolve()),
