@@ -1,0 +1,365 @@
+training | heldout = DAS | set = 1 | agent = codein | solver = nsga2 | surrogate = gp | epochs = 20 | workers = 14 | offspring_value_coef = 0.5
+config | seed=0 | heldout=DAS | training_set=1 | envs=14 | workers=14 | init_fe=100 | max_fe=300 | reward=pareto | reward_lambda=5.0000 | reward_norm=0 | agent=codein | policy=softmax_sample | solver=nsga2 | surrogate=gp | hidden_dim=128 | n_heads=8 | ff_dim=256 | dropout=0 | sampling_backend=process_pool | epochs=20 | epochs_to_run=20 | saea_steps=15 | offspring_size=40 | eval_batch_size=5 | updates_per_epoch=80 | train_device=cuda | rollout_device=cpu | surrogate_device=cpu | optimizer=Adam | lr=0.0001 | batch_size=64 | aux_batch_size=16 | archive_bucket_size=64 | replay_size=50000 | replay_reset=each_epoch | gamma=0.9500 | target_update=soft | target_soft_tau=0.0010 | log_path=training_logs\codein\codein_train_das_set1_20261129_214839\codein_train_das_set1_20261129_214839.txt | cuda_cleanup_before_update=1 | cuda_cleanup_after_update=1 | parents=40 | temperature=0.01 | value_coef=0.5 | q_coef=1 | offspring_value_coef=0.5
+epoch 1/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0001] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=523.651 | sum_task_sec=5230.123 | mean_task_sec=373.580 | min_task_sec=258.912 | max_task_sec=523.259 | parallelism_est=9.99
+epoch 1/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 1/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 1/20 | MW11-8D | final IGD = 1.003457879438 | valid = 1/1
+epoch 1/20 | MW12-8D | final IGD = 0.779935471516 | valid = 1/1
+epoch 1/20 | MW13-8D | final IGD = 1.377361043435 | valid = 1/1
+epoch 1/20 | MW14-8D | final IGD = 0.633096814552 | valid = 1/1
+epoch 1/20 | MW2-8D | final IGD = 0.106083522158 | valid = 1/1
+epoch 1/20 | MW3-8D | final IGD = 0.025639970444 | valid = 1/1
+epoch 1/20 | MW4-8D | final IGD = NA | valid = 0/1
+epoch 1/20 | MW5-8D | final IGD = 0.733678675595 | valid = 1/1
+epoch 1/20 | MW6-8D | final IGD = 0.776085689273 | valid = 1/1
+epoch 1/20 | MW7-8D | final IGD = 0.043758534271 | valid = 1/1
+epoch 1/20 | MW8-8D | final IGD = NA | valid = 0/1
+epoch 1/20 | MW9-8D | final IGD = 0.749116273988 | valid = 1/1
+[Epoch 0001] losses | decisions=560 | parent_loss=208.940887 | init_value_loss=23.457985 | offspring_value_loss=1.422110 | q_loss=0.333504 | offspring_critic_samples=2800 | total_loss=221.714438
+epoch 1/20 | reward/FE = -0.0016 | replay = 2800 | lr = 1.00e-04 | loss = 0.297620 | update_sec = 80.91
+new best mean reward/FE at epoch 1: -0.0016
+epoch 2/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0002] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=579.044 | sum_task_sec=5887.979 | mean_task_sec=420.570 | min_task_sec=317.462 | max_task_sec=579.002 | parallelism_est=10.17
+epoch 2/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 2/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 2/20 | MW11-8D | final IGD = 1.002223724780 | valid = 1/1
+epoch 2/20 | MW12-8D | final IGD = 0.828757242649 | valid = 1/1
+epoch 2/20 | MW13-8D | final IGD = 4.391540592494 | valid = 1/1
+epoch 2/20 | MW14-8D | final IGD = 2.077090430261 | valid = 1/1
+epoch 2/20 | MW2-8D | final IGD = 0.589164767088 | valid = 1/1
+epoch 2/20 | MW3-8D | final IGD = 0.324353740884 | valid = 1/1
+epoch 2/20 | MW4-8D | final IGD = 0.438256798930 | valid = 1/1
+epoch 2/20 | MW5-8D | final IGD = 0.739086798971 | valid = 1/1
+epoch 2/20 | MW6-8D | final IGD = 0.457236333904 | valid = 1/1
+epoch 2/20 | MW7-8D | final IGD = 0.745141371738 | valid = 1/1
+epoch 2/20 | MW8-8D | final IGD = 0.607703478170 | valid = 1/1
+epoch 2/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0002] losses | decisions=560 | parent_loss=50.273941 | init_value_loss=48.773098 | offspring_value_loss=1.840998 | q_loss=0.273678 | offspring_critic_samples=2800 | total_loss=75.854667
+epoch 2/20 | reward/FE = -0.0062 | replay = 2800 | lr = 1.00e-04 | loss = 0.258014 | update_sec = 258.78
+epoch 3/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0003] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=512.227 | sum_task_sec=5381.631 | mean_task_sec=384.402 | min_task_sec=260.425 | max_task_sec=512.210 | parallelism_est=10.51
+epoch 3/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 3/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 3/20 | MW11-8D | final IGD = NA | valid = 0/1
+epoch 3/20 | MW12-8D | final IGD = 0.798670134541 | valid = 1/1
+epoch 3/20 | MW13-8D | final IGD = 1.630066297509 | valid = 1/1
+epoch 3/20 | MW14-8D | final IGD = 0.826364538418 | valid = 1/1
+epoch 3/20 | MW2-8D | final IGD = 0.435890010378 | valid = 1/1
+epoch 3/20 | MW3-8D | final IGD = 0.083887065502 | valid = 1/1
+epoch 3/20 | MW4-8D | final IGD = 1.196869907218 | valid = 1/1
+epoch 3/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 3/20 | MW6-8D | final IGD = 0.739791303273 | valid = 1/1
+epoch 3/20 | MW7-8D | final IGD = 0.835632185352 | valid = 1/1
+epoch 3/20 | MW8-8D | final IGD = NA | valid = 0/1
+epoch 3/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0003] losses | decisions=560 | parent_loss=-193.872391 | init_value_loss=40.498089 | offspring_value_loss=1.578389 | q_loss=0.337526 | offspring_critic_samples=2800 | total_loss=-172.496626
+epoch 3/20 | reward/FE = -0.0447 | replay = 2800 | lr = 1.00e-04 | loss = 0.215942 | update_sec = 78.90
+epoch 4/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0004] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=513.264 | sum_task_sec=5409.376 | mean_task_sec=386.384 | min_task_sec=257.981 | max_task_sec=513.219 | parallelism_est=10.54
+epoch 4/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 4/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 4/20 | MW11-8D | final IGD = 0.992667233940 | valid = 1/1
+epoch 4/20 | MW12-8D | final IGD = 0.783077785769 | valid = 1/1
+epoch 4/20 | MW13-8D | final IGD = 3.083769813128 | valid = 1/1
+epoch 4/20 | MW14-8D | final IGD = 1.140374967505 | valid = 1/1
+epoch 4/20 | MW2-8D | final IGD = 0.502272647347 | valid = 1/1
+epoch 4/20 | MW3-8D | final IGD = 0.414138004983 | valid = 1/1
+epoch 4/20 | MW4-8D | final IGD = 0.289923615479 | valid = 1/1
+epoch 4/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 4/20 | MW6-8D | final IGD = 0.697069360891 | valid = 1/1
+epoch 4/20 | MW7-8D | final IGD = 0.184143101510 | valid = 1/1
+epoch 4/20 | MW8-8D | final IGD = 0.458296377875 | valid = 1/1
+epoch 4/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0004] losses | decisions=560 | parent_loss=1317.870728 | init_value_loss=57.006092 | offspring_value_loss=2.109560 | q_loss=0.351626 | offspring_critic_samples=2800 | total_loss=1347.780180
+epoch 4/20 | reward/FE = 0.1728 | replay = 2800 | lr = 1.00e-04 | loss = 0.233402 | update_sec = 222.72
+new best mean reward/FE at epoch 4: 0.1728
+epoch 5/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0005] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=551.723 | sum_task_sec=5742.858 | mean_task_sec=410.204 | min_task_sec=268.327 | max_task_sec=551.680 | parallelism_est=10.41
+epoch 5/20 | MW1-8D | final IGD = 0.553530946243 | valid = 1/1
+epoch 5/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 5/20 | MW11-8D | final IGD = 1.306252881691 | valid = 1/1
+epoch 5/20 | MW12-8D | final IGD = NA | valid = 0/1
+epoch 5/20 | MW13-8D | final IGD = 1.505224363361 | valid = 1/1
+epoch 5/20 | MW14-8D | final IGD = 0.589275148825 | valid = 1/1
+epoch 5/20 | MW2-8D | final IGD = 0.276844243539 | valid = 1/1
+epoch 5/20 | MW3-8D | final IGD = 0.311350688289 | valid = 1/1
+epoch 5/20 | MW4-8D | final IGD = NA | valid = 0/1
+epoch 5/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 5/20 | MW6-8D | final IGD = 0.573910895545 | valid = 1/1
+epoch 5/20 | MW7-8D | final IGD = 0.390888113969 | valid = 1/1
+epoch 5/20 | MW8-8D | final IGD = 0.743290792589 | valid = 1/1
+epoch 5/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0005] losses | decisions=560 | parent_loss=773.652100 | init_value_loss=32.563274 | offspring_value_loss=1.490112 | q_loss=0.249174 | offspring_critic_samples=2800 | total_loss=790.927966
+epoch 5/20 | reward/FE = 0.0817 | replay = 2800 | lr = 1.00e-04 | loss = 0.225304 | update_sec = 226.47
+epoch 6/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0006] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=552.701 | sum_task_sec=5850.519 | mean_task_sec=417.894 | min_task_sec=315.204 | max_task_sec=552.661 | parallelism_est=10.59
+epoch 6/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 6/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 6/20 | MW11-8D | final IGD = 0.511829673123 | valid = 1/1
+epoch 6/20 | MW12-8D | final IGD = 0.766244400484 | valid = 1/1
+epoch 6/20 | MW13-8D | final IGD = 2.006310590517 | valid = 1/1
+epoch 6/20 | MW14-8D | final IGD = 1.301373758377 | valid = 1/1
+epoch 6/20 | MW2-8D | final IGD = 0.206076771275 | valid = 1/1
+epoch 6/20 | MW3-8D | final IGD = 0.329726977787 | valid = 1/1
+epoch 6/20 | MW4-8D | final IGD = 0.514309372263 | valid = 1/1
+epoch 6/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 6/20 | MW6-8D | final IGD = 0.558642413900 | valid = 1/1
+epoch 6/20 | MW7-8D | final IGD = 0.473604224541 | valid = 1/1
+epoch 6/20 | MW8-8D | final IGD = 0.365755759093 | valid = 1/1
+epoch 6/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0006] losses | decisions=560 | parent_loss=1784.359009 | init_value_loss=44.752506 | offspring_value_loss=1.915437 | q_loss=0.220270 | offspring_critic_samples=2800 | total_loss=1807.913251
+epoch 6/20 | reward/FE = 0.2294 | replay = 2800 | lr = 1.00e-04 | loss = 0.220661 | update_sec = 90.36
+new best mean reward/FE at epoch 6: 0.2294
+epoch 7/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0007] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=605.515 | sum_task_sec=6285.950 | mean_task_sec=448.996 | min_task_sec=264.886 | max_task_sec=605.458 | parallelism_est=10.38
+epoch 7/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 7/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 7/20 | MW11-8D | final IGD = 1.186755237356 | valid = 1/1
+epoch 7/20 | MW12-8D | final IGD = 0.711403930537 | valid = 1/1
+epoch 7/20 | MW13-8D | final IGD = 1.355029199235 | valid = 1/1
+epoch 7/20 | MW14-8D | final IGD = 0.902663033057 | valid = 1/1
+epoch 7/20 | MW2-8D | final IGD = 0.084009432021 | valid = 1/1
+epoch 7/20 | MW3-8D | final IGD = 0.417485464738 | valid = 1/1
+epoch 7/20 | MW4-8D | final IGD = NA | valid = 0/1
+epoch 7/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 7/20 | MW6-8D | final IGD = 0.693812616478 | valid = 1/1
+epoch 7/20 | MW7-8D | final IGD = 0.196834262823 | valid = 1/1
+epoch 7/20 | MW8-8D | final IGD = 0.841894394901 | valid = 1/1
+epoch 7/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0007] losses | decisions=560 | parent_loss=494.309357 | init_value_loss=27.185781 | offspring_value_loss=1.364403 | q_loss=0.146605 | offspring_critic_samples=2800 | total_loss=508.731054
+epoch 7/20 | reward/FE = 0.0452 | replay = 2800 | lr = 1.00e-04 | loss = 0.186787 | update_sec = 74.21
+epoch 8/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0008] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=519.791 | sum_task_sec=5796.146 | mean_task_sec=414.010 | min_task_sec=291.060 | max_task_sec=519.750 | parallelism_est=11.15
+epoch 8/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 8/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 8/20 | MW11-8D | final IGD = 0.283477985814 | valid = 1/1
+epoch 8/20 | MW12-8D | final IGD = 1.019087089400 | valid = 1/1
+epoch 8/20 | MW13-8D | final IGD = 1.581467568484 | valid = 1/1
+epoch 8/20 | MW14-8D | final IGD = 1.358284829275 | valid = 1/1
+epoch 8/20 | MW2-8D | final IGD = 0.429117133979 | valid = 1/1
+epoch 8/20 | MW3-8D | final IGD = 0.372155003480 | valid = 1/1
+epoch 8/20 | MW4-8D | final IGD = NA | valid = 0/1
+epoch 8/20 | MW5-8D | final IGD = 0.715376884071 | valid = 1/1
+epoch 8/20 | MW6-8D | final IGD = NA | valid = 0/1
+epoch 8/20 | MW7-8D | final IGD = 0.426600244755 | valid = 1/1
+epoch 8/20 | MW8-8D | final IGD = 0.601422488561 | valid = 1/1
+epoch 8/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0008] losses | decisions=560 | parent_loss=465.086090 | init_value_loss=44.920826 | offspring_value_loss=1.717515 | q_loss=0.222821 | offspring_critic_samples=2800 | total_loss=488.628082
+epoch 8/20 | reward/FE = 0.0561 | replay = 2800 | lr = 1.00e-04 | loss = 0.169169 | update_sec = 83.62
+epoch 9/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0009] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=545.369 | sum_task_sec=5280.249 | mean_task_sec=377.161 | min_task_sec=261.732 | max_task_sec=545.324 | parallelism_est=9.68
+epoch 9/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 9/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 9/20 | MW11-8D | final IGD = NA | valid = 0/1
+epoch 9/20 | MW12-8D | final IGD = 1.123865733940 | valid = 1/1
+epoch 9/20 | MW13-8D | final IGD = 1.232267420833 | valid = 1/1
+epoch 9/20 | MW14-8D | final IGD = 0.481443901145 | valid = 1/1
+epoch 9/20 | MW2-8D | final IGD = 0.925191602581 | valid = 1/1
+epoch 9/20 | MW3-8D | final IGD = 0.511091929672 | valid = 1/1
+epoch 9/20 | MW4-8D | final IGD = 0.385156560615 | valid = 1/1
+epoch 9/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 9/20 | MW6-8D | final IGD = 0.820752984529 | valid = 1/1
+epoch 9/20 | MW7-8D | final IGD = 0.079186939724 | valid = 1/1
+epoch 9/20 | MW8-8D | final IGD = 0.948425075372 | valid = 1/1
+epoch 9/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0009] losses | decisions=560 | parent_loss=70.807877 | init_value_loss=36.265194 | offspring_value_loss=1.622199 | q_loss=0.341816 | offspring_critic_samples=2800 | total_loss=90.093390
+epoch 9/20 | reward/FE = 0.0145 | replay = 2800 | lr = 1.00e-04 | loss = 0.275461 | update_sec = 70.97
+epoch 10/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0010] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=583.565 | sum_task_sec=5920.109 | mean_task_sec=422.865 | min_task_sec=295.626 | max_task_sec=583.524 | parallelism_est=10.14
+epoch 10/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 10/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 10/20 | MW11-8D | final IGD = 0.786822094903 | valid = 1/1
+epoch 10/20 | MW12-8D | final IGD = NA | valid = 0/1
+epoch 10/20 | MW13-8D | final IGD = 4.346311667504 | valid = 1/1
+epoch 10/20 | MW14-8D | final IGD = 1.345656945346 | valid = 1/1
+epoch 10/20 | MW2-8D | final IGD = 0.151691063520 | valid = 1/1
+epoch 10/20 | MW3-8D | final IGD = 0.216706499432 | valid = 1/1
+epoch 10/20 | MW4-8D | final IGD = NA | valid = 0/1
+epoch 10/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 10/20 | MW6-8D | final IGD = NA | valid = 0/1
+epoch 10/20 | MW7-8D | final IGD = 0.313217664620 | valid = 1/1
+epoch 10/20 | MW8-8D | final IGD = 1.055045837994 | valid = 1/1
+epoch 10/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0010] losses | decisions=560 | parent_loss=-237.077698 | init_value_loss=32.222916 | offspring_value_loss=1.316472 | q_loss=0.199751 | offspring_critic_samples=2800 | total_loss=-220.108253
+epoch 10/20 | reward/FE = -0.0301 | replay = 2800 | lr = 1.00e-04 | loss = 0.168968 | update_sec = 74.56
+epoch 11/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0011] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=495.049 | sum_task_sec=5560.722 | mean_task_sec=397.194 | min_task_sec=255.905 | max_task_sec=495.032 | parallelism_est=11.23
+epoch 11/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 11/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 11/20 | MW11-8D | final IGD = 0.985364444399 | valid = 1/1
+epoch 11/20 | MW12-8D | final IGD = 0.593163032211 | valid = 1/1
+epoch 11/20 | MW13-8D | final IGD = 0.662252809070 | valid = 1/1
+epoch 11/20 | MW14-8D | final IGD = 1.039671104791 | valid = 1/1
+epoch 11/20 | MW2-8D | final IGD = 0.403697784015 | valid = 1/1
+epoch 11/20 | MW3-8D | final IGD = 0.247598820889 | valid = 1/1
+epoch 11/20 | MW4-8D | final IGD = NA | valid = 0/1
+epoch 11/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 11/20 | MW6-8D | final IGD = 0.853723960586 | valid = 1/1
+epoch 11/20 | MW7-8D | final IGD = 0.100536130685 | valid = 1/1
+epoch 11/20 | MW8-8D | final IGD = 0.329623131682 | valid = 1/1
+epoch 11/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0011] losses | decisions=560 | parent_loss=57.973671 | init_value_loss=38.222050 | offspring_value_loss=1.695527 | q_loss=0.236567 | offspring_critic_samples=2800 | total_loss=78.169026
+epoch 11/20 | reward/FE = 0.0053 | replay = 2800 | lr = 1.00e-04 | loss = 0.218473 | update_sec = 79.12
+epoch 12/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0012] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=522.051 | sum_task_sec=5859.519 | mean_task_sec=418.537 | min_task_sec=314.739 | max_task_sec=522.009 | parallelism_est=11.22
+epoch 12/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 12/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 12/20 | MW11-8D | final IGD = 1.268198078325 | valid = 1/1
+epoch 12/20 | MW12-8D | final IGD = 0.776662555717 | valid = 1/1
+epoch 12/20 | MW13-8D | final IGD = 1.950295290855 | valid = 1/1
+epoch 12/20 | MW14-8D | final IGD = 1.783203563635 | valid = 1/1
+epoch 12/20 | MW2-8D | final IGD = 0.720146237788 | valid = 1/1
+epoch 12/20 | MW3-8D | final IGD = 0.529790739263 | valid = 1/1
+epoch 12/20 | MW4-8D | final IGD = NA | valid = 0/1
+epoch 12/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 12/20 | MW6-8D | final IGD = 0.908205917367 | valid = 1/1
+epoch 12/20 | MW7-8D | final IGD = 0.451666038040 | valid = 1/1
+epoch 12/20 | MW8-8D | final IGD = 0.347072112603 | valid = 1/1
+epoch 12/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0012] losses | decisions=560 | parent_loss=1405.035278 | init_value_loss=48.008934 | offspring_value_loss=1.784705 | q_loss=0.168050 | offspring_critic_samples=2800 | total_loss=1430.100148
+epoch 12/20 | reward/FE = 0.1935 | replay = 2800 | lr = 1.00e-04 | loss = 0.184756 | update_sec = 74.55
+epoch 13/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0013] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=516.757 | sum_task_sec=5687.885 | mean_task_sec=406.277 | min_task_sec=299.666 | max_task_sec=516.717 | parallelism_est=11.01
+epoch 13/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 13/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 13/20 | MW11-8D | final IGD = 0.871955362086 | valid = 1/1
+epoch 13/20 | MW12-8D | final IGD = 0.795582256254 | valid = 1/1
+epoch 13/20 | MW13-8D | final IGD = 0.998408160717 | valid = 1/1
+epoch 13/20 | MW14-8D | final IGD = 1.907325740293 | valid = 1/1
+epoch 13/20 | MW2-8D | final IGD = NA | valid = 0/1
+epoch 13/20 | MW3-8D | final IGD = 0.238504860614 | valid = 1/1
+epoch 13/20 | MW4-8D | final IGD = 0.460184255063 | valid = 1/1
+epoch 13/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 13/20 | MW6-8D | final IGD = 0.971600534575 | valid = 1/1
+epoch 13/20 | MW7-8D | final IGD = 0.107723693209 | valid = 1/1
+epoch 13/20 | MW8-8D | final IGD = 0.540757873767 | valid = 1/1
+epoch 13/20 | MW9-8D | final IGD = 0.866062908740 | valid = 1/1
+[Epoch 0013] losses | decisions=560 | parent_loss=684.451782 | init_value_loss=41.571198 | offspring_value_loss=1.873431 | q_loss=0.312281 | offspring_critic_samples=2800 | total_loss=706.486378
+epoch 13/20 | reward/FE = 0.0990 | replay = 2800 | lr = 1.00e-04 | loss = 0.232886 | update_sec = 71.51
+epoch 14/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0014] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=538.048 | sum_task_sec=5748.877 | mean_task_sec=410.634 | min_task_sec=295.473 | max_task_sec=538.005 | parallelism_est=10.68
+epoch 14/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 14/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 14/20 | MW11-8D | final IGD = NA | valid = 0/1
+epoch 14/20 | MW12-8D | final IGD = 0.713669505611 | valid = 1/1
+epoch 14/20 | MW13-8D | final IGD = 0.962011634512 | valid = 1/1
+epoch 14/20 | MW14-8D | final IGD = 1.528370410644 | valid = 1/1
+epoch 14/20 | MW2-8D | final IGD = 0.526963043832 | valid = 1/1
+epoch 14/20 | MW3-8D | final IGD = 0.164578309721 | valid = 1/1
+epoch 14/20 | MW4-8D | final IGD = NA | valid = 0/1
+epoch 14/20 | MW5-8D | final IGD = 0.676585844705 | valid = 1/1
+epoch 14/20 | MW6-8D | final IGD = 0.954439118930 | valid = 1/1
+epoch 14/20 | MW7-8D | final IGD = 0.242001943253 | valid = 1/1
+epoch 14/20 | MW8-8D | final IGD = 0.882948252844 | valid = 1/1
+epoch 14/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0014] losses | decisions=560 | parent_loss=580.862122 | init_value_loss=29.655441 | offspring_value_loss=1.359530 | q_loss=0.177216 | offspring_critic_samples=2800 | total_loss=596.546824
+epoch 14/20 | reward/FE = 0.0755 | replay = 2800 | lr = 1.00e-04 | loss = 0.187673 | update_sec = 186.03
+epoch 15/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0015] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=521.531 | sum_task_sec=5721.613 | mean_task_sec=408.687 | min_task_sec=305.939 | max_task_sec=521.441 | parallelism_est=10.97
+epoch 15/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 15/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 15/20 | MW11-8D | final IGD = NA | valid = 0/1
+epoch 15/20 | MW12-8D | final IGD = 0.568409920188 | valid = 1/1
+epoch 15/20 | MW13-8D | final IGD = 2.236790816754 | valid = 1/1
+epoch 15/20 | MW14-8D | final IGD = 0.940159794919 | valid = 1/1
+epoch 15/20 | MW2-8D | final IGD = 0.387447560032 | valid = 1/1
+epoch 15/20 | MW3-8D | final IGD = 0.420820521023 | valid = 1/1
+epoch 15/20 | MW4-8D | final IGD = NA | valid = 0/1
+epoch 15/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 15/20 | MW6-8D | final IGD = 1.198740995519 | valid = 1/1
+epoch 15/20 | MW7-8D | final IGD = 0.084566744734 | valid = 1/1
+epoch 15/20 | MW8-8D | final IGD = 0.586464950124 | valid = 1/1
+epoch 15/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0015] losses | decisions=560 | parent_loss=972.330078 | init_value_loss=31.653919 | offspring_value_loss=1.364484 | q_loss=0.191228 | offspring_critic_samples=2800 | total_loss=989.030508
+epoch 15/20 | reward/FE = 0.1264 | replay = 2800 | lr = 1.00e-04 | loss = 0.198412 | update_sec = 74.05
+epoch 16/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0016] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=557.560 | sum_task_sec=5925.997 | mean_task_sec=423.286 | min_task_sec=307.279 | max_task_sec=557.514 | parallelism_est=10.63
+epoch 16/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 16/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 16/20 | MW11-8D | final IGD = 0.961913093132 | valid = 1/1
+epoch 16/20 | MW12-8D | final IGD = 1.010570817888 | valid = 1/1
+epoch 16/20 | MW13-8D | final IGD = 1.165892706727 | valid = 1/1
+epoch 16/20 | MW14-8D | final IGD = 1.641342762313 | valid = 1/1
+epoch 16/20 | MW2-8D | final IGD = 0.334804409389 | valid = 1/1
+epoch 16/20 | MW3-8D | final IGD = 0.288207409231 | valid = 1/1
+epoch 16/20 | MW4-8D | final IGD = 0.419729663223 | valid = 1/1
+epoch 16/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 16/20 | MW6-8D | final IGD = 0.751248451169 | valid = 1/1
+epoch 16/20 | MW7-8D | final IGD = 0.320674823509 | valid = 1/1
+epoch 16/20 | MW8-8D | final IGD = 0.464818879748 | valid = 1/1
+epoch 16/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0016] losses | decisions=560 | parent_loss=1336.647095 | init_value_loss=35.228771 | offspring_value_loss=1.585178 | q_loss=0.214157 | offspring_critic_samples=2800 | total_loss=1355.268227
+epoch 16/20 | reward/FE = 0.1742 | replay = 2800 | lr = 1.00e-04 | loss = 0.230216 | update_sec = 71.42
+epoch 17/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0017] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=507.731 | sum_task_sec=5579.899 | mean_task_sec=398.564 | min_task_sec=305.219 | max_task_sec=507.692 | parallelism_est=10.99
+epoch 17/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 17/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 17/20 | MW11-8D | final IGD = 0.939393412697 | valid = 1/1
+epoch 17/20 | MW12-8D | final IGD = NA | valid = 0/1
+epoch 17/20 | MW13-8D | final IGD = 0.602967755171 | valid = 1/1
+epoch 17/20 | MW14-8D | final IGD = 0.789476545282 | valid = 1/1
+epoch 17/20 | MW2-8D | final IGD = 0.265863786430 | valid = 1/1
+epoch 17/20 | MW3-8D | final IGD = 0.336697816956 | valid = 1/1
+epoch 17/20 | MW4-8D | final IGD = NA | valid = 0/1
+epoch 17/20 | MW5-8D | final IGD = NA | valid = 0/1
+epoch 17/20 | MW6-8D | final IGD = 0.552719587876 | valid = 1/1
+epoch 17/20 | MW7-8D | final IGD = 0.373747837417 | valid = 1/1
+epoch 17/20 | MW8-8D | final IGD = 0.348083246848 | valid = 1/1
+epoch 17/20 | MW9-8D | final IGD = 0.676008295692 | valid = 1/1
+[Epoch 0017] losses | decisions=560 | parent_loss=1266.139526 | init_value_loss=36.313999 | offspring_value_loss=1.500920 | q_loss=0.216397 | offspring_critic_samples=2800 | total_loss=1285.263383
+epoch 17/20 | reward/FE = 0.1825 | replay = 2800 | lr = 1.00e-04 | loss = 0.212882 | update_sec = 76.44
+epoch 18/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0018] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=517.231 | sum_task_sec=5602.095 | mean_task_sec=400.150 | min_task_sec=264.169 | max_task_sec=517.185 | parallelism_est=10.83
+epoch 18/20 | MW1-8D | final IGD = 0.288764937795 | valid = 1/1
+epoch 18/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 18/20 | MW11-8D | final IGD = 0.712017122976 | valid = 1/1
+epoch 18/20 | MW12-8D | final IGD = 0.358401788029 | valid = 1/1
+epoch 18/20 | MW13-8D | final IGD = 0.600095228713 | valid = 1/1
+epoch 18/20 | MW14-8D | final IGD = 0.826338695177 | valid = 1/1
+epoch 18/20 | MW2-8D | final IGD = 0.351817635057 | valid = 1/1
+epoch 18/20 | MW3-8D | final IGD = 0.150025980288 | valid = 1/1
+epoch 18/20 | MW4-8D | final IGD = 1.196866212050 | valid = 1/1
+epoch 18/20 | MW5-8D | final IGD = 0.737278046682 | valid = 1/1
+epoch 18/20 | MW6-8D | final IGD = 0.427870552517 | valid = 1/1
+epoch 18/20 | MW7-8D | final IGD = 0.109000389370 | valid = 1/1
+epoch 18/20 | MW8-8D | final IGD = 0.526864353603 | valid = 1/1
+epoch 18/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0018] losses | decisions=560 | parent_loss=664.926636 | init_value_loss=39.917709 | offspring_value_loss=1.942808 | q_loss=0.295773 | offspring_critic_samples=2800 | total_loss=686.152668
+epoch 18/20 | reward/FE = 0.0845 | replay = 2800 | lr = 1.00e-04 | loss = 0.254013 | update_sec = 69.27
+epoch 19/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0019] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=548.858 | sum_task_sec=5829.885 | mean_task_sec=416.420 | min_task_sec=286.708 | max_task_sec=548.819 | parallelism_est=10.62
+epoch 19/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 19/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 19/20 | MW11-8D | final IGD = 0.883011333706 | valid = 1/1
+epoch 19/20 | MW12-8D | final IGD = 1.047901179611 | valid = 1/1
+epoch 19/20 | MW13-8D | final IGD = 1.677064646579 | valid = 1/1
+epoch 19/20 | MW14-8D | final IGD = 0.649916498508 | valid = 1/1
+epoch 19/20 | MW2-8D | final IGD = 0.320160795987 | valid = 1/1
+epoch 19/20 | MW3-8D | final IGD = 0.135627106012 | valid = 1/1
+epoch 19/20 | MW4-8D | final IGD = NA | valid = 0/1
+epoch 19/20 | MW5-8D | final IGD = 0.721479153205 | valid = 1/1
+epoch 19/20 | MW6-8D | final IGD = NA | valid = 0/1
+epoch 19/20 | MW7-8D | final IGD = 0.764560020784 | valid = 1/1
+epoch 19/20 | MW8-8D | final IGD = 0.599384562038 | valid = 1/1
+epoch 19/20 | MW9-8D | final IGD = NA | valid = 0/1
+[Epoch 0019] losses | decisions=560 | parent_loss=-544.061646 | init_value_loss=37.189495 | offspring_value_loss=1.490451 | q_loss=0.180048 | offspring_critic_samples=2800 | total_loss=-524.541624
+epoch 19/20 | reward/FE = -0.0783 | replay = 2800 | lr = 1.00e-04 | loss = 0.160492 | update_sec = 69.18
+epoch 20/20 | start | solver = nsga2 | temperature = 0.01
+[Epoch 0020] interact parallel | tasks=14 | unique_pids=14 | pid_list=[4800, 9816, 10000, 13284, 19448, 21992, 22892, 31724, 31856, 34484, 35116, 35948, 36580, 36840] | overlap_wall_sec=519.303 | sum_task_sec=5481.714 | mean_task_sec=391.551 | min_task_sec=285.956 | max_task_sec=519.254 | parallelism_est=10.56
+epoch 20/20 | MW1-8D | final IGD = NA | valid = 0/1
+epoch 20/20 | MW10-8D | final IGD = NA | valid = 0/1
+epoch 20/20 | MW11-8D | final IGD = 0.915163973001 | valid = 1/1
+epoch 20/20 | MW12-8D | final IGD = 0.786296767424 | valid = 1/1
+epoch 20/20 | MW13-8D | final IGD = 2.603219099453 | valid = 1/1
+epoch 20/20 | MW14-8D | final IGD = 0.915031123223 | valid = 1/1
+epoch 20/20 | MW2-8D | final IGD = 0.175097095287 | valid = 1/1
+epoch 20/20 | MW3-8D | final IGD = 0.077650712528 | valid = 1/1
+epoch 20/20 | MW4-8D | final IGD = NA | valid = 0/1
+epoch 20/20 | MW5-8D | final IGD = 0.739391214764 | valid = 1/1
+epoch 20/20 | MW6-8D | final IGD = 0.879758736278 | valid = 1/1
+epoch 20/20 | MW7-8D | final IGD = 0.063489198106 | valid = 1/1
+epoch 20/20 | MW8-8D | final IGD = 0.521607982746 | valid = 1/1
+epoch 20/20 | MW9-8D | final IGD = 0.494586833671 | valid = 1/1
+[Epoch 0020] losses | decisions=560 | parent_loss=244.111649 | init_value_loss=58.895203 | offspring_value_loss=2.260990 | q_loss=0.239484 | offspring_critic_samples=2800 | total_loss=274.929228
+epoch 20/20 | reward/FE = 0.0279 | replay = 2800 | lr = 1.00e-04 | loss = 0.244763 | update_sec = 76.62
